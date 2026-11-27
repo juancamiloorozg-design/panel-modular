@@ -5,7 +5,7 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, character =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
 const money = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
 const storageKey = 'panel-modular-v1';
-const symbols = { home: '⌂', catalog: '▤', offers: '◇', branches: '◉', settings: '⚙' };
+const symbols = { home: '▦', catalog: '▤', offers: '◇', branches: '⌖', settings: '⚙' };
 const demo = document.querySelector('meta[name="panel-server"]') === null;
 const api = async (path, opts = {}) => {
   const response = await fetch('./api/' + path, {
@@ -81,21 +81,42 @@ function rowTable(business, key, entries, editable) {
 
 function summary(business, labels) {
   const keys = moduleKeys.filter(key => business.modules[key]);
-  const hero = '<section class="hero"><div><p>' + esc(business.industry || 'Espacio de trabajo') + '</p><h1>' + esc(business.name) +
-    '</h1><p>Resumen de tu catálogo y operación.</p></div>' +
-    (business.logo ? '<img src="' + esc(business.logo) + '" alt="" referrerpolicy="no-referrer">' : '<div class="hero-mark" aria-hidden="true">◩</div>') + '</section>';
-  return hero + '<div class="cards">' + keys.map(key => {
-    const items = business[key];
-    const active = items.filter(item => item.active).length;
-    return '<a class="card metric" href="#' + key + '"><div><span class="icon">' + symbols[key] + '</span><span>' +
-      esc(labels[key]) + '</span></div><strong>' + items.length + '</strong><small>' + active +
-      (active === 1 ? ' activo' : ' activos') + '</small></a>';
-  }).join('') + '</div>' +
-    (business.modules.catalog ? '<section class="card"><div class="card-header"><h2>' + esc(labels.catalog) +
-      '</h2><a href="#catalog">Ver catálogo →</a></div>' +
-      (business.catalog.length ? rowTable(business, 'catalog', business.catalog.slice(0, 5), false) : '<p class="empty">El catálogo está vacío.</p>') +
-      '</section>' : '') +
-    (keys.length === 0 ? '<p class="empty">Activa módulos desde Configuración para empezar.</p>' : '');
+  const stats = keys.map(key => {
+    const entries = business[key];
+    return { key, total: entries.length, active: entries.filter(item => item.active).length };
+  });
+  const total = stats.reduce((sum, item) => sum + item.total, 0);
+  const active = stats.reduce((sum, item) => sum + item.active, 0);
+  const percent = total ? Math.round(active * 100 / total) : 0;
+  const hero = '<section class="hero"><div class="hero-copy">' +
+    '<div class="hero-context">' +
+    (business.logo ? '<img class="hero-logo" src="' + esc(business.logo) + '" alt="" referrerpolicy="no-referrer">' : '') +
+    '<span>' + esc(business.industry || 'Espacio de trabajo') + '</span></div>' +
+    '<h1>' + esc(business.name) + '</h1><p>Gestiona el catálogo y la operación de tu negocio.</p>' +
+    (business.modules.catalog ? '<a class="hero-link" href="#catalog">Abrir catálogo <span aria-hidden="true">↗</span></a>' :
+      access(role, 'settings') ? '<a class="hero-link" href="#settings">Configurar negocio <span aria-hidden="true">↗</span></a>' : '') +
+    '</div>' + (total ? '<div class="hero-chart"><div class="ring" style="--progress:' + percent + '%"><strong>' +
+      percent + '%</strong></div><div><strong>Registros activos</strong><small>' +
+      active + ' de ' + total + ' registros</small></div></div>' : '') + '</section>';
+  const metrics = stats.length ? '<div class="cards" aria-label="Indicadores del negocio">' + stats.map(({ key, total, active }) =>
+    '<a class="card metric" href="#' + key + '"><span class="metric-icon icon-' + key + '" aria-hidden="true">' +
+    symbols[key] + '</span><span class="metric-label">' + esc(labels[key]) + '</span>' +
+    '<span class="metric-arrow" aria-hidden="true">↗</span><strong>' + total + '</strong><small>' +
+    '<span class="status-dot' + (active ? '' : ' status-dot-muted') + '" aria-hidden="true"></span>' + active + (active === 1 ? ' activo' : ' activos') + '</small></a>'
+  ).join('') + '</div>' : '';
+  const catalog = business.modules.catalog ? '<section class="card"><div class="card-header"><div><h2>' +
+    esc(labels.catalog) + '</h2><p>Vista previa del catálogo</p></div><a class="text-action" href="#catalog">Ver todos <span aria-hidden="true">→</span></a></div>' +
+    (business.catalog.length ? rowTable(business, 'catalog', business.catalog.slice(0, 5), false) : '<p class="empty">El catálogo está vacío.</p>') +
+    '</section>' : '';
+  const branches = business.modules.branches ? '<section class="card branches-card"><div class="card-header"><div><h2>Sedes</h2><p>Ubicaciones del negocio</p></div>' +
+    '<a class="text-action" href="#branches">Ver todas <span aria-hidden="true">→</span></a></div>' +
+    (business.branches.length ? '<ul class="branch-list">' + business.branches.slice(0, 4).map(item =>
+      '<li><span class="branch-icon" aria-hidden="true">⌖</span><div><strong>' + esc(item.name) +
+      '</strong><small>' + esc(item.detail || 'Dirección pendiente') + '</small></div>' + status(item) + '</li>'
+    ).join('') + '</ul>' : '<p class="empty">Todavía no hay sedes registradas.</p>') + '</section>' : '';
+  return hero + metrics + '<div class="overview-grid' + (catalog && branches ? ' with-sides' : '') + '">' + catalog + branches + '</div>' +
+    (keys.length === 0 ? '<p class="empty">' + (access(role, 'settings') ?
+      'Activa módulos desde Configuración para empezar.' : 'Este espacio todavía no tiene módulos activos.') + '</p>' : '');
 }
 
 function collection(business, key, label) {
@@ -157,9 +178,10 @@ function render() {
   $('#nav').innerHTML = allowed.map(key => {
     const hash = key === 'home' ? 'inicio' : key;
     return '<a href="#' + hash + '"' + (key === section ? ' aria-current="page"' : '') + '><span aria-hidden="true">' +
-      symbols[key] + '</span>' + esc(labels[key]) + '</a>';
+      symbols[key] + '</span><span class="nav-label">' + esc(labels[key]) + '</span></a>';
   }).join('');
-  $('#breadcrumb').textContent = business.name + ' / ' + labels[section];
+  $('#breadcrumb-business').textContent = business.name;
+  $('#breadcrumb-section').textContent = labels[section];
   $('#avatar').textContent = initials(business.name);
   $('#mode').textContent = demo ? 'Modo demostración' : role === 'admin' ? 'Administrador' : role === 'editor' ? 'Editor' : 'Solo lectura';
   $('#logout').hidden = demo;
