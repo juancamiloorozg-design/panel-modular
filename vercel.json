@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "node",
+  "git": {
+    "deploymentEnabled": {
+      "oficio-piloto": true
+    }
+  }
+}

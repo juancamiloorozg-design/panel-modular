@@ -1,4 +1,4 @@
-import { seed, moduleKeys, moduleLabels, access, catalogFields, recordFields, newBusiness, validateBusiness, websiteDefaults, publicWebsite, validateWebsite } from './model.js?v=website-1';
+import { seed, moduleKeys, moduleLabels, access, catalogFields, recordFields, newBusiness, validateBusiness, websiteDefaults, publicWebsite, validateWebsite } from './model.js?v=pilot-1';
 
 const $ = selector => document.querySelector(selector);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, character =>

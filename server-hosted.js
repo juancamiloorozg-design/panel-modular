@@ -26,10 +26,13 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
     return cookieName + '=' + token + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=' + seconds + (secure ? '; Secure' : '');
   }
   const files = new Map(Object.entries({
-    '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/model.js': ['model.js', 'text/javascript'],
-    '/styles.css': ['styles.css', 'text/css'], '/embed.js': ['embed.js', 'text/javascript'],
+    '/': [new URL('./panel.html', import.meta.url), 'text/html'],
+    '/app.js': [new URL('./public/app.js', import.meta.url), 'text/javascript'],
+    '/model.js': [new URL('./public/model.js', import.meta.url), 'text/javascript'],
+    '/styles.css': [new URL('./public/styles.css', import.meta.url), 'text/css'],
+    '/embed.js': [new URL('./public/embed.js', import.meta.url), 'text/javascript'],
   }).map(([url, [name, type]]) => {
-    let content = readFileSync(new URL('./public/' + name, import.meta.url), 'utf8');
+    let content = readFileSync(name, 'utf8');
     if (url === '/') content = content.replace('<head>', '<head><meta name="panel-server" content="hosted">');
     return [url, { content, type }];
   }));

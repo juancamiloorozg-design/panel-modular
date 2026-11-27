@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { createPanel } from '../server.js';
+import { createPanel } from '../server-local.js';
 
 const password = 'clave-de-prueba-local';
 const accounts = [

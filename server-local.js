@@ -43,7 +43,7 @@ export async function createPanel({ database = 'data/panel.db', accounts = [], s
     ['/styles.css', ['styles.css', 'text/css']],
   ]);
   const assets = new Map([...files].map(([url, [name, mime]]) => {
-    let body = readFileSync(new URL('./public/' + name, import.meta.url), 'utf8');
+    let body = readFileSync(new URL(name === 'index.html' ? './panel.html' : './public/' + name, import.meta.url), 'utf8');
     if (mime === 'text/html' && !demo) body = body.replace('<head>', '<head><meta name="panel-server" content="true">');
     return [url, { body, mime }];
   }));

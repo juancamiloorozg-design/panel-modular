@@ -23,7 +23,7 @@ Requiere Node.js 24 o superior. No hay dependencias externas.
 npm start
 ```
 
-Abre http://127.0.0.1:3000. Prueba cambiar de negocio y luego entra en **Configuración**. Los cambios de la demo se guardan en el navegador. Usa datos ficticios en la demo pública. También puedes publicar la carpeta `public/` en un alojamiento estático como GitHub Pages.
+Abre http://127.0.0.1:3000. Prueba cambiar de negocio y luego entra en **Configuración**. Los cambios de la demo se guardan en el navegador. Usa datos ficticios en la demo pública. La rama principal contiene la edición estática para GitHub Pages.
 
 ## Ejecutar con cuentas y SQLite
 
@@ -53,7 +53,7 @@ Las pruebas cubren el arranque de la demo, los permisos por rol y espacio, la va
 ## Estructura
 
 - `public/` contiene la interfaz y el modelo compartido.
-- `server.js` sirve la demo y habilita la API autenticada al configurar cuentas.
+- `server-local.js` sirve la demo y habilita la API autenticada al configurar cuentas.
 - `test/` contiene las pruebas de integración.
 
 ## Conectar la página de un cliente
@@ -99,3 +99,7 @@ Activa la confirmación de correo y configura un proveedor SMTP para los usuario
 Ejecuta `npm run start:hosted` detrás de HTTPS. El servidor guarda solo el token de acceso en una cookie HttpOnly con vigencia máxima de una hora. El modo demo existente se inicia con `npm start`. En el piloto, cada usuario crea su propio negocio. Los roles de miembros están modelados en la base de datos y todavía se asignan fuera de la interfaz. El registro de facturación permite administración manual del estado en la base de datos; el cobro automático queda pendiente.
 
 Cuando se publica un catálogo, el panel entrega la URL de datos y un fragmento HTML para insertar una lista básica en el sitio del cliente. El cliente también puede consumir la URL desde su propio diseño. Para el piloto, valida un cambio de precio entre dos navegadores, permisos entre dos cuentas y restauración de un respaldo antes de conectar una tienda real.
+
+### Integración con Vercel
+
+Usa un proyecto dedicado, con raíz del repositorio (`.`), preset Node y rama de producción `oficio-piloto`. En ese proyecto, el servidor devuelve 503 hasta recibir la configuración de Supabase, el origen HTTPS exacto y al menos un correo permitido para el piloto. Guarda la clave secreta únicamente como variable sensible de producción. En Supabase, configura el mismo dominio en Auth → URL Configuration antes de probar el registro.

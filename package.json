@@ -5,7 +5,7 @@
   "type": "module",
   "engines": { "node": ">=24" },
   "scripts": {
-    "start": "node server.js",
+    "start": "node server-local.js",
     "start:hosted": "node server-hosted.js",
     "test": "node --test"
   }
