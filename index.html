@@ -12,17 +12,20 @@
 <body>
   <div class="shell">
     <aside>
-      <a class="brand" href="#inicio"><span class="brand-mark" aria-hidden="true">◩</span> Panel Modular</a>
+      <a class="brand" href="#inicio"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>Panel Modular</span></a>
       <div class="workspace">
-        <label for="business">ESPACIO DE TRABAJO</label>
+        <label for="business">Espacio de trabajo</label>
         <select id="business"></select>
       </div>
       <nav id="nav" aria-label="Menú principal"></nav>
       <div class="sidebar-bottom"><span class="mode-dot"></span><span id="mode">Modo demostración</span><button id="logout" class="subtle" hidden>Salir</button></div>
     </aside>
     <div class="content">
-      <header class="topbar"><span id="breadcrumb">Espacio de trabajo</span><span class="avatar" id="avatar" aria-hidden="true">PM</span></header>
-      <main id="main"><p>Cargando panel…</p></main>
+      <header class="topbar">
+        <div class="breadcrumb"><span id="breadcrumb-business">Espacio de trabajo</span><span aria-hidden="true">/</span><strong id="breadcrumb-section"></strong></div>
+        <span class="avatar" id="avatar" aria-hidden="true">PM</span>
+      </header>
+      <main id="main"><p>Cargando el panel…</p></main>
     </div>
   </div>
   <dialog id="editor"></dialog>
