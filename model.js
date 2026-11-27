@@ -39,16 +39,42 @@ export function access(role, section) {
   return role === 'admin' || (role === 'editor' && section !== 'settings');
 }
 
+export const catalogFields = ['fieldLabel', 'fieldTwo', 'fieldThree'];
+export const recordFields = ['extra', 'extraTwo', 'extraThree'];
+
+const templates = {
+  tienda: ['Comercio', 'Productos', 'Unidad de venta', '#1c5746', true],
+  servicios: ['Servicios', 'Servicios', 'Duración', '#59428d', false],
+  taller: ['Taller mecánico', 'Servicios', 'Duración estimada', '#32516e', false],
+  blanco: ['', 'Catálogo', '', '#1c5746', false],
+};
+
+export function newBusiness(id, name, template) {
+  if (!Object.hasOwn(templates, template)) return null;
+  const [industry, catalogLabel, fieldLabel, color, offers] = templates[template];
+  return {
+    id, name, industry, color, catalogLabel, fieldLabel, fieldTwo: '', fieldThree: '',
+    logo: '', email: '', phone: '', catalog: [], offers: [], branches: [],
+    modules: { catalog: true, offers, branches: template !== 'blanco' },
+  };
+}
+
 export function validateBusiness(input, id) {
-  const str = (value, max) => typeof value === 'string' && value.trim().length <= max;
+  const str = (value, max) => typeof value === 'string' && value.length <= max;
   const settings = ['name', 'industry', 'catalogLabel', 'fieldLabel', 'email', 'phone'];
   if (!input || !settings.every(key => str(input[key], 90)) || !input.name.trim() || !input.catalogLabel.trim()) return false;
-  if (!/^#[a-f0-9]{6}$/i.test(input.color) || input.id !== id || !str(input.logo, 500)) return false;
-  if (input.logo && !/^https:\/\/[^\s]+$/i.test(input.logo)) return false;
+  if (typeof input.color !== 'string' || !/^#[a-f0-9]{6}$/i.test(input.color) || input.id !== id || !str(input.logo, 500)) return false;
+  if (!/^[a-z0-9-]{1,80}$/.test(id) || !catalogFields.slice(1).every(key => str(input[key] ?? '', 90))) return false;
+  if (input.logo) {
+    try {
+      const logo = new URL(input.logo);
+      if (logo.protocol !== 'https:' || logo.username || logo.password) return false;
+    } catch { return false; }
+  }
   return moduleKeys.every(key => typeof input.modules?.[key] === 'boolean' &&
     Array.isArray(input[key]) && input[key].length <= 500 &&
     new Set(input[key].map(item => item?.id)).size === input[key].length &&
-    input[key].every(item => item && str(item.id, 80) && item.id.trim() && str(item.name, 100) &&
+    input[key].every(item => item && recordFields.slice(1).every(field => str(item[field] ?? '', 160)) && str(item.id, 80) && item.id.trim() && str(item.name, 100) &&
       item.name.trim() && str(item.detail, 160) && str(item.extra, 160) && typeof item.active === 'boolean' &&
       (key === 'branches' ? str(item.value, 160) :
         Number.isFinite(item.value) && item.value >= 0 && item.value <= (key === 'offers' ? 100 : 1000000000))));

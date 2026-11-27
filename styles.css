@@ -217,3 +217,14 @@ dialog::backdrop { background: #12261d9c; }
   .fields { grid-template-columns: 1fr; }
   .page-title button { align-self: start; }
 }
+
+.workspace-actions { display: grid; gap: 4px; margin-top: 7px; }
+.workspace-actions button { min-height: 34px; padding: 5px 8px; border: 0; border-radius: 6px; text-align: left; background: var(--tint); color: var(--action); font-size: 12px; font-weight: 700; }
+.workspace-actions button:hover { text-decoration: underline; }
+@media (max-width: 760px) {
+  .workspace { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+  .workspace-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; margin-top: 0; }
+  .workspace-actions button { min-height: 38px; }
+  .table-wrap { overscroll-behavior-x: contain; }
+  .table-wrap th, .table-wrap td { min-width: 105px; }
+}
