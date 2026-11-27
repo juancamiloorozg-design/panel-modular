@@ -228,3 +228,19 @@ dialog::backdrop { background: #12261d9c; }
   .table-wrap { overscroll-behavior-x: contain; }
   .table-wrap th, .table-wrap td { min-width: 105px; }
 }
+
+.website-actions { margin-top: 16px; }
+#website-form p, #website-form + section p { color: var(--muted); font-size: 14px; }
+.preview-label { margin-bottom: 14px; }
+.integration-code { padding: 12px; overflow-wrap: anywhere; white-space: pre-wrap; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+.web-sample { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.web-sample-title { display: flex; align-items: center; gap: 12px; padding: 21px; background: var(--action); color: white; }
+.web-sample-title img { width: 44px; height: 44px; object-fit: contain; padding: 3px; border-radius: 7px; background: white; }
+.web-sample-title h2 { font-size: 25px; }
+.web-sample-title p { margin: 7px 0 0; overflow-wrap: anywhere; }
+.web-section { padding: 15px; }
+.web-section h3 { margin: 0 0 9px; overflow-wrap: anywhere; }
+.web-items { display: grid; gap: 9px; }
+.web-cards .web-items { grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); }
+.web-items article { display: grid; gap: 5px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+.web-items span { color: var(--muted); font-size: 13px; }

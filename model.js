@@ -36,7 +36,7 @@ export function moduleLabels(business) {
 }
 
 export function access(role, section) {
-  return role === 'admin' || (role === 'editor' && section !== 'settings');
+  return role === 'admin' || (role === 'editor' && section !== 'settings' && section !== 'website');
 }
 
 export const catalogFields = ['fieldLabel', 'fieldTwo', 'fieldThree'];
@@ -78,4 +78,43 @@ export function validateBusiness(input, id) {
       item.name.trim() && str(item.detail, 160) && str(item.extra, 160) && typeof item.active === 'boolean' &&
       (key === 'branches' ? str(item.value, 160) :
         Number.isFinite(item.value) && item.value >= 0 && item.value <= (key === 'offers' ? 100 : 1000000000))));
+}
+
+
+export const websiteDefaults = {
+  headline: '', intro: '', layout: 'cards',
+  catalog: true, offers: false, branches: false, customFields: false,
+};
+
+export function publicWebsite(business, settings) {
+  return {
+    version: 1,
+    name: business.name,
+    headline: settings.headline || business.name,
+    intro: settings.intro,
+    color: business.color,
+    logo: business.logo,
+    layout: settings.layout,
+    catalog: settings.catalog && business.modules.catalog ? {
+      title: business.catalogLabel,
+      items: business.catalog.filter(item => item.active).map(item => ({
+        name: item.name, category: item.detail, price: item.value,
+        fields: settings.customFields ? catalogFields.flatMap((field, index) =>
+          business[field] && item[recordFields[index]] ? [{ label: business[field], value: item[recordFields[index]] }] : []) : [],
+      })),
+    } : null,
+    offers: settings.offers && business.modules.offers ? business.offers.filter(item => item.active).map(item => ({
+      name: item.name, description: item.detail, discount: item.value,
+    })) : null,
+    branches: settings.branches && business.modules.branches ? business.branches.filter(item => item.active).map(item => ({
+      name: item.name, address: item.detail, hours: item.value,
+    })) : null,
+  };
+}
+
+export function validateWebsite(settings) {
+  return settings && typeof settings.headline === 'string' && settings.headline.length <= 90 &&
+    typeof settings.intro === 'string' && settings.intro.length <= 280 &&
+    ['cards', 'list'].includes(settings.layout) &&
+    ['catalog', 'offers', 'branches', 'customFields'].every(key => typeof settings[key] === 'boolean');
 }
