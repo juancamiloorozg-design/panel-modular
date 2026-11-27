@@ -1,5 +1,7 @@
 # Panel Modular
 
+[**Abrir la demo en línea**](https://juancamiloorozg-design.github.io/panel-modular/)
+
 Panel administrativo configurable para negocios que manejan catálogos de productos o servicios. Incluye dos espacios ficticios, Mercado Raíz y Distrito Barber, para mostrar las diferencias entre una tienda y una barbería con el mismo código.
 
 ## Funcionalidades
