@@ -1,4 +1,4 @@
-import { seed, moduleKeys, moduleLabels, access } from './model.js';
+import { seed, moduleKeys, moduleLabels, access, catalogFields, recordFields, newBusiness, validateBusiness } from './model.js';
 
 const $ = selector => document.querySelector(selector);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, character =>
@@ -25,6 +25,8 @@ const main = $('#main');
 const editor = $('#editor');
 const current = () => businesses.find(business => business.id === activeId) ?? businesses[0];
 const initials = name => name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
+const visibleFields = business => catalogFields.flatMap((field, index) => business[field] ?
+  [[business[field], recordFields[index]]] : []);
 const status = item => '<span class="pill ' + (item.active ? 'active">Activo' : 'inactive">Inactivo') + '</span>';
 const notice = message => {
   const target = editor.open ? $('#dialog-notice') : $('#notice');
@@ -39,7 +41,9 @@ const pageTitle = (name, description, controls = '') =>
 function restore() {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey));
-    if (saved?.businesses?.length) {
+    if (Array.isArray(saved?.businesses) && saved.businesses.length > 0 && saved.businesses.length <= 20 &&
+        saved.businesses.every(item => typeof item?.id === 'string' && validateBusiness(item, item.id)) &&
+        new Set(saved.businesses.map(item => item.id)).size === saved.businesses.length) {
       businesses = saved.businesses;
       activeId = saved.activeId;
     }
@@ -55,6 +59,7 @@ function saveDemo(next) {
 
 async function save(update, targetSection, version) {
   if (demo) {
+    if (!validateBusiness(update, update.id)) throw new Error('Revisa los datos antes de guardar.');
     businesses = businesses.map(item => item.id === update.id ? update : item);
     return saveDemo(businesses);
   }
@@ -68,12 +73,13 @@ async function save(update, targetSection, version) {
 function rowTable(business, key, entries, editable) {
   const valueLabel = { catalog: 'Precio', offers: 'Descuento', branches: 'Horario' }[key];
   const detailLabel = { catalog: 'Categoría', offers: 'Descripción', branches: 'Dirección' }[key];
-  return '<div class="table-wrap"><table><thead><tr><th>Nombre</th><th>' + detailLabel + '</th><th>' + valueLabel + '</th>' +
-    (key === 'catalog' && business.fieldLabel ? '<th>' + esc(business.fieldLabel) + '</th>' : '') +
+  const headers = key === 'catalog' ? visibleFields(business) : [];
+  return '<div class="table-wrap" tabindex="0" role="region" aria-label="Tabla de registros"><table><thead><tr><th>Nombre</th><th>' + detailLabel + '</th><th>' + valueLabel + '</th>' +
+    headers.map(([label]) => '<th>' + esc(label) + '</th>').join('') +
     '<th>Estado</th>' + (editable ? '<th><span class="sr">Acciones</span></th>' : '') + '</tr></thead><tbody>' +
     entries.map(item => '<tr><td><strong>' + esc(item.name) + '</strong></td><td>' + esc(item.detail || '—') +
       '</td><td>' + displayValue(key, item.value) + '</td>' +
-      (key === 'catalog' && business.fieldLabel ? '<td>' + esc(item.extra || '—') + '</td>' : '') +
+      headers.map(([, field]) => '<td>' + esc(item[field] || '—') + '</td>').join('') +
       '<td>' + status(item) + '</td>' +
       (editable ? '<td><button class="subtle" data-edit="' + esc(item.id) + '" aria-label="Editar ' + esc(item.name) + '">Editar</button></td>' : '') +
       '</tr>').join('') + '</tbody></table></div>';
@@ -122,7 +128,7 @@ function summary(business, labels) {
 function collection(business, key, label) {
   const editable = access(role, key);
   const entries = business[key].filter(item => {
-    const matched = [item.name, item.detail, item.extra].join(' ').toLocaleLowerCase('es').includes(query.toLocaleLowerCase('es'));
+    const matched = [item.name, item.detail, ...(key === 'catalog' ? visibleFields(business).map(([, field]) => item[field]) : [])].join(' ').toLocaleLowerCase('es').includes(query.toLocaleLowerCase('es'));
     return matched && (filter === 'all' || item.active === (filter === 'active'));
   });
   return pageTitle(label, 'Consulta y organiza los registros de ' + business.name + '.',
@@ -151,7 +157,7 @@ function settings(business) {
       input('Color de marca', 'color', business.color, 'type="color"') +
     '</div></section><section class="card settings-card"><h2>Módulos y catálogo</h2><div class="fields">' +
       input('Nombre del catálogo en el menú', 'catalogLabel', business.catalogLabel, 'required maxlength="90"') +
-      input('Nombre del campo adicional', 'fieldLabel', business.fieldLabel, 'maxlength="90" placeholder="Ej. Duración"') +
+      catalogFields.map((key, index) => input('Campo personalizado ' + (index + 1), key, business[key], 'maxlength="90"')).join('') +
     '</div><div class="checks">' + moduleKeys.map(key =>
       '<label><input type="checkbox" name="' + key + '"' + (business.modules[key] ? ' checked' : '') + '> ' +
       { catalog: 'Catálogo', offers: 'Promociones', branches: 'Sedes' }[key] + '</label>').join('') +
@@ -162,8 +168,8 @@ function render() {
   if (!role) {
     $('.shell').classList.add('signed-out');
     main.innerHTML = '<form id="login" class="card settings-card"><h1>Ingresar al panel</h1>' +
-      input('Usuario', 'user', '', 'required autocomplete="username"') +
-      '<label class="field">Contraseña<input name="password" type="password" required autocomplete="current-password"></label>' +
+      input('Usuario', 'user', '', 'required maxlength="90" autocomplete="username"') +
+      '<label class="field">Contraseña<input name="password" type="password" required maxlength="256" autocomplete="current-password"></label>' +
       '<button class="primary">Iniciar sesión</button></form>';
     return;
   }
@@ -185,10 +191,54 @@ function render() {
   $('#avatar').textContent = initials(business.name);
   $('#mode').textContent = demo ? 'Modo demostración' : role === 'admin' ? 'Administrador' : role === 'editor' ? 'Editor' : 'Solo lectura';
   $('#logout').hidden = demo;
+  $('#create-business').hidden = !demo && role !== 'admin';
+  $('#download-business').hidden = role !== 'admin';
   main.innerHTML = section === 'home' ? summary(business, labels) : section === 'settings' ? settings(business) : collection(business, section, labels[section]);
 }
 
+function openBusinessForm() {
+  editor.innerHTML = '<form id="entry-form"><div class="dialog-header"><h2>Crear negocio</h2>' +
+    '<button type="button" class="subtle" data-close aria-label="Cerrar">✕</button></div>' +
+    input('Nombre del negocio', 'name', '', 'required maxlength="90" autofocus') +
+    '<label class="field">Plantilla<select name="template"><option value="tienda">Tienda</option>' +
+    '<option value="servicios">Servicios</option><option value="taller">Taller mecánico</option>' +
+    '<option value="blanco">Espacio en blanco</option></select></label>' +
+    '<div id="dialog-notice" role="status"></div><div class="dialog-actions"><button class="primary">Crear negocio</button></div></form>';
+  editor.dataset.mode = 'business';
+  editor.showModal();
+}
+
+async function createBusiness(form) {
+  await saveForm(form, async values => {
+    const name = String(values.get('name')).trim();
+    const template = String(values.get('template'));
+    if (!name) throw new Error('Escribe el nombre del negocio.');
+    if (businesses.length >= 20) throw new Error('Puedes tener hasta 20 espacios de trabajo.');
+    const business = demo ? newBusiness(crypto.randomUUID(), name, template) :
+      await api('business', { method: 'POST', body: JSON.stringify({ name, template }) });
+    businesses = [...businesses, business];
+    activeId = business.id;
+    const persisted = !demo || saveDemo(businesses);
+    editor.close();
+    location.hash = 'settings';
+    navigate();
+    notice(persisted ? 'Negocio creado. Ya puedes personalizarlo.' : 'Negocio creado para esta visita.');
+  });
+}
+
+$('#create-business').addEventListener('click', openBusinessForm);
+$('#download-business').addEventListener('click', () => {
+  const { version, ...business } = current();
+  const url = URL.createObjectURL(new Blob([JSON.stringify(business, null, 2)], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'oficio-' + business.id + '.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
 function showEditor(id) {
+  editor.dataset.mode = 'record';
   const business = current();
   const item = business[section].find(entry => entry.id === id);
   const key = section;
@@ -201,7 +251,7 @@ function showEditor(id) {
     (item ? 'Editar registro' : 'Nuevo registro') + '</h2><button type="button" class="subtle" data-close aria-label="Cerrar">✕</button></div>' +
     input('Nombre', 'name', item?.name, 'required maxlength="100" autofocus') +
     input(fields[0], 'detail', item?.detail, 'maxlength="160"') + input(fields[1], 'value', item?.value, fields[2]) +
-    (key === 'catalog' && business.fieldLabel ? input(business.fieldLabel, 'extra', item?.extra, 'maxlength="160"') : '') +
+    (key === 'catalog' ? visibleFields(business).map(([label, field]) => input(label, field, item?.[field], 'maxlength="160"')).join('') : '') +
     '<label class="record-status"><input type="checkbox" name="active"' + (item?.active !== false ? ' checked' : '') + '> Activo</label>' +
     '<div id="dialog-notice" role="status"></div>' +
     '<div class="dialog-actions">' + (item ? '<button type="button" class="danger" data-delete>Eliminar</button>' : '') +
@@ -212,11 +262,16 @@ function showEditor(id) {
 }
 
 async function saveForm(form, action) {
-  const button = form.querySelector('button:not([type="button"])');
-  button.disabled = true;
+  const buttons = [...form.querySelectorAll('button')];
+  if (form.dataset.saving) return;
+  form.dataset.saving = 'true';
+  for (const button of buttons) button.disabled = true;
   try { await action(new FormData(form)); }
   catch (error) { notice(error.message); }
-  finally { button.disabled = false; }
+  finally {
+    delete form.dataset.saving;
+    for (const button of buttons) button.disabled = false;
+  }
 }
 
 async function updateCollection(form, deleting = false) {
@@ -226,10 +281,12 @@ async function updateCollection(form, deleting = false) {
     const id = editor.dataset.id;
     const name = String(values.get('name')).trim();
     if (!deleting && !name) throw new Error('Escribe el nombre del registro.');
+    const previous = business[key].find(entry => entry.id === id);
     const item = {
       id: id || crypto.randomUUID(), name, detail: String(values.get('detail')).trim(),
       value: key === 'branches' ? String(values.get('value')).trim() : Number(values.get('value')),
-      active: values.has('active'), extra: String(values.get('extra') ?? business[key].find(entry => entry.id === id)?.extra ?? '').trim(),
+      active: values.has('active'),
+      ...Object.fromEntries(recordFields.map(field => [field, String(values.get(field) ?? previous?.[field] ?? '').trim()])),
     };
     const records = deleting ? business[key].filter(entry => entry.id !== id) :
       id ? business[key].map(entry => entry.id === id ? item : entry) : [...business[key], item];
@@ -281,7 +338,7 @@ main.addEventListener('submit', event => {
       return;
     }
     const business = current();
-    const config = Object.fromEntries(['name', 'industry', 'email', 'phone', 'logo', 'color', 'catalogLabel', 'fieldLabel']
+    const config = Object.fromEntries(['name', 'industry', 'email', 'phone', 'logo', 'color', 'catalogLabel', ...catalogFields]
       .map(key => [key, String(values.get(key)).trim()]));
     if (!config.name || !config.catalogLabel) throw new Error('Completa el nombre del negocio y del catálogo.');
     config.modules = Object.fromEntries(moduleKeys.map(key => [key, values.has(key)]));
@@ -293,7 +350,11 @@ main.addEventListener('submit', event => {
 
 editor.addEventListener('submit', event => {
   event.preventDefault();
-  updateCollection(event.target);
+  if (editor.dataset.mode === 'business') createBusiness(event.target);
+  else updateCollection(event.target);
+});
+editor.addEventListener('cancel', event => {
+  if (editor.querySelector('form')?.dataset.saving) event.preventDefault();
 });
 editor.addEventListener('click', event => {
   if (event.target.closest('[data-close]')) editor.close();

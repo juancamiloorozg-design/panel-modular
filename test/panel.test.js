@@ -16,10 +16,10 @@ const accounts = [
 async function start(options) {
   const server = await createPanel(options);
   return {
-    request(path, { method = 'GET', cookie = '', body } = {}) {
+    request(path, { method = 'GET', cookie = '', body, headers: extraHeaders } = {}) {
       // Exercise the real handler in-process, including on hosts that block sockets.
       const request = Object.assign(Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]), {
-        url: path, method, headers: { 'content-type': 'application/json', cookie }, socket: { remoteAddress: '127.0.0.1' },
+        url: path, method, headers: { 'content-type': 'application/json', cookie, host: 'localhost', ...extraHeaders }, socket: { remoteAddress: '127.0.0.1' },
       });
       return new Promise((resolve, reject) => {
         const headers = new Headers();
@@ -62,6 +62,7 @@ test('sirve la demo y sus recursos sin exponer la API', async () => {
     assert.doesNotMatch(await page.text(), /name="panel-server"/);
     assert.match((await app.request('/app.js')).headers.get('content-type'), /text\/javascript/);
     assert.equal((await app.request('/api/session')).status, 404);
+    assert.equal(page.headers.get('x-frame-options'), 'DENY');
   } finally { await app.close(); }
 });
 
@@ -77,6 +78,16 @@ test('protege espacios y roles, valida cambios y los persiste en SQLite', async 
     const editor = await login(app, 'editor');
     const reader = await login(app, 'lector');
     const [market, barber] = admin.businesses;
+    const create = (cookie, body, headers) => app.request('/api/business', { method: 'POST', cookie, body, headers });
+    assert.equal((await create('', { name: 'Taller', template: 'taller' })).status, 401);
+    assert.equal((await create(editor.cookie, { name: 'Taller', template: 'taller' })).status, 403);
+    assert.equal((await create(admin.cookie, { name: 'Taller', template: 'taller' }, { origin: 'https://otro.example' })).status, 415);
+    assert.equal((await create(admin.cookie, { name: 'Taller', template: 'constructor' })).status, 422);
+    const created = await create(admin.cookie, { name: 'Taller', template: 'taller' }, { origin: 'http://localhost' });
+    assert.equal(created.status, 201);
+    const workshop = await created.json();
+    assert.equal(workshop.catalogLabel, 'Servicios');
+    assert.equal((await update(app, workshop, 'catalog', editor.cookie, { catalog: [] })).status, 403);
     assert.deepEqual(editor.businesses.map(item => item.id), ['mercado']);
     assert.deepEqual(reader.businesses.map(item => item.id), ['barberia']);
 
@@ -87,7 +98,7 @@ test('protege espacios y roles, valida cambios y los persiste en SQLite', async 
     assert.equal((await update(app, market, 'settings', admin.cookie, { name: '  ' })).status, 422);
 
     const config = await update(app, market, 'settings', admin.cookie, {
-      name: 'Mercado de prueba', catalogLabel: 'Artículos', color: '#aa2299',
+      name: 'Mercado de prueba', catalogLabel: 'Artículos', color: '#aa2299', fieldTwo: 'Material',
       modules: { ...market.modules, offers: false }, catalog: [],
     });
     assert.equal(config.status, 200);
@@ -95,8 +106,13 @@ test('protege espacios y roles, valida cambios y los persiste en SQLite', async 
     assert.equal(changed.catalog.length, market.catalog.length);
     assert.equal((await update(app, market, 'catalog', admin.cookie, { catalog: [] })).status, 409);
     assert.equal((await update(app, changed, 'offers', admin.cookie, { offers: [] })).status, 409);
-    const catalog = await update(app, changed, 'catalog', editor.cookie, { catalog: [market.catalog[0]] });
+    const catalog = await update(app, changed, 'catalog', editor.cookie, {
+      catalog: [{ ...market.catalog[0], extraTwo: 'Vidrio', unexpected: 'Descartar' }],
+    });
     assert.equal(catalog.status, 200);
+    const updated = (await catalog.json()).catalog[0];
+    assert.equal(updated.extraTwo, 'Vidrio');
+    assert.equal(updated.unexpected, undefined);
 
     await app.request('/api/logout', { method: 'POST', cookie: reader.cookie });
     const loggedOut = await app.request('/api/session', { cookie: reader.cookie });
@@ -109,6 +125,8 @@ test('protege espacios y roles, valida cambios y los persiste en SQLite', async 
     assert.equal(afterRestart.businesses[0].name, 'Mercado de prueba');
     assert.equal(afterRestart.businesses[0].catalog.length, 1);
     assert.equal(afterRestart.businesses[1].name, barber.name);
+    assert.equal(afterRestart.businesses[2].id, workshop.id);
+    assert.equal(afterRestart.businesses[0].catalog[0].extraTwo, 'Vidrio');
   } finally {
     if (app) await app.close();
     await rm(folder, { recursive: true, force: true });
