@@ -1,0 +1,216 @@
+import { createServer } from 'node:http';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { access, newBusiness, validateBusiness, catalogFields, recordFields,
+  websiteDefaults, publicWebsite, validateWebsite } from './public/model.js';
+
+const limit = 2 * 1024 * 1024;
+const settingsFields = ['name', 'industry', 'color', 'logo', 'email', 'phone', 'catalogLabel', ...catalogFields, 'modules'];
+const modules = ['catalog', 'branches', 'offers'];
+const pick = (value, keys) => Object.fromEntries(keys.filter(key => Object.hasOwn(value ?? {}, key)).map(key => [key, value[key]]));
+const fail = (status, message) => Object.assign(new Error(message), { status });
+const badData = () => fail(422, 'Revisa los datos antes de guardar.');
+
+export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin, pilotEmails = [], fetcher = fetch }) {
+  const site = new URL(origin);
+  const provider = new URL(supabaseUrl);
+  if (provider.protocol !== 'https:' || !['https:', 'http:'].includes(site.protocol) || site.origin !== origin ||
+      (site.protocol === 'http:' && !['localhost', '127.0.0.1'].includes(site.hostname)) || !publicKey || !serviceKey || publicKey === serviceKey) {
+    throw new Error('Revisa la URL de Supabase, las llaves y ORIGIN.');
+  }
+  const secure = site.protocol === 'https:';
+  const cookieName = secure ? '__Host-oficio' : 'oficio-local';
+  const allowed = new Set(pilotEmails.map(email => email.trim().toLowerCase()).filter(Boolean));
+  const isAllowed = email => !allowed.size || allowed.has(email?.toLowerCase());
+  function cookie(token, seconds) {
+    return cookieName + '=' + token + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=' + seconds + (secure ? '; Secure' : '');
+  }
+  const files = new Map(Object.entries({
+    '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/model.js': ['model.js', 'text/javascript'],
+    '/styles.css': ['styles.css', 'text/css'], '/embed.js': ['embed.js', 'text/javascript'],
+  }).map(([url, [name, type]]) => {
+    let content = readFileSync(new URL('./public/' + name, import.meta.url), 'utf8');
+    if (url === '/') content = content.replace('<head>', '<head><meta name="panel-server" content="hosted">');
+    return [url, { content, type }];
+  }));
+
+  async function upstream(path, { key = publicKey, token, payload, method = 'POST' } = {}) {
+    return fetcher(new URL(path, provider), {
+      method, signal: AbortSignal.timeout(10000), headers: {
+        apikey: key, 'Content-Type': 'application/json',
+        ...(token ? { Authorization: 'Bearer ' + token } : {}),
+      }, body: payload === undefined ? undefined : JSON.stringify(payload),
+    });
+  }
+
+  async function rpc(name, payload) {
+    const response = await upstream('/rest/v1/rpc/oficio_' + name, { key: serviceKey,
+      token: serviceKey.startsWith('sb_secret_') ? undefined : serviceKey, payload });
+    if (!response.ok) throw fail(502, 'No se pudo consultar la base de datos.');
+    return response.json();
+  }
+
+  async function json(request) {
+    let bytes = 0;
+    const chunks = [];
+    for await (const part of request) {
+      bytes += part.length;
+      if (bytes > limit) throw fail(413, 'La solicitud supera el límite permitido.');
+      chunks.push(part);
+    }
+    try {
+      const data = JSON.parse(Buffer.concat(chunks));
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error();
+      return data;
+    } catch { throw fail(400, 'Envía un objeto JSON válido.'); }
+  }
+
+  const session = async user => {
+    const businesses = await rpc('list', { p_actor: user.id });
+    return { role: businesses[0]?.accessRole ?? 'admin', businesses };
+  };
+  const guest = { role: '', businesses: [] };
+
+  async function handle(request, response) {
+    const path = new URL(request.url, site).pathname;
+    const { method } = request;
+    const send = (status, data, headers = {}) => {
+      response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
+      response.end(JSON.stringify(data));
+    };
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('Referrer-Policy', 'no-referrer');
+    response.setHeader('X-Frame-Options', 'DENY');
+    response.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    if (secure) response.setHeader('Strict-Transport-Security', 'max-age=31536000');
+
+    const asset = method === 'GET' && files.get(path);
+    if (asset) {
+      response.writeHead(200, { 'Content-Type': asset.type + '; charset=utf-8', 'Cache-Control': 'no-cache' });
+      return response.end(asset.content);
+    }
+    const published = path.match(/^\/api\/public\/website\/([a-f0-9]{48})$/);
+    if (method === 'GET' && published) {
+      const business = await rpc('public', { p_key: published[1] });
+      if (!business) throw fail(404, 'Publicación no disponible.');
+      return send(200, publicWebsite(business, business.website), { 'Access-Control-Allow-Origin': '*' });
+    }
+    if (!path.startsWith('/api/')) throw fail(404, 'Ruta desconocida.');
+    if (method !== 'GET' && (request.headers.origin !== origin ||
+      !/^application\/json(?:;|$)/i.test(request.headers['content-type'] ?? ''))) {
+      throw fail(403, 'La solicitud debe venir desde Oficio.');
+    }
+    if (Number(request.headers['content-length']) > limit) throw fail(413, 'La solicitud supera el límite permitido.');
+    const token = request.headers.cookie?.split('; ').find(part => part.startsWith(cookieName + '='))?.slice(cookieName.length + 1);
+
+    if (method === 'POST' && ['/api/signup', '/api/login', '/api/recover'].includes(path)) {
+      const data = await json(request);
+      const email = typeof data.email === 'string' ? data.email.trim().toLowerCase() : '';
+      const password = data.password;
+      if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+          (path !== '/api/recover' && (typeof password !== 'string' || password.length < 12 || password.length > 72 || Buffer.byteLength(password) > 72))) throw badData();
+      if (!isAllowed(email)) throw fail(403, 'El piloto todavía no está abierto para este correo.');
+      if (path === '/api/signup' || path === '/api/recover') {
+        const registration = path === '/api/signup';
+        const res = await upstream(registration ? '/auth/v1/signup' : '/auth/v1/recover',
+          { payload: registration ? { email, password } : { email } });
+        if (res.status === 429) throw fail(429, 'Espera unos minutos antes de volver a intentarlo.');
+        if (res.status >= 500) throw fail(502, 'El servicio de correo no está disponible.');
+        if (registration && res.ok && (await res.json()).access_token) throw fail(503, 'El registro debe exigir confirmación de correo.');
+        return send(200, { message: registration ? 'Si el registro está disponible, recibirás un correo de confirmación.' :
+          'Si la cuenta existe, recibirás un correo de recuperación.' });
+      }
+      const result = await upstream('/auth/v1/token?grant_type=password', { payload: { email, password } });
+      if (!result.ok) throw fail(result.status === 429 ? 429 : 401, 'No pudimos iniciar sesión. Revisa el correo, la contraseña y la confirmación.');
+      const auth = await result.json();
+      if (!auth.user?.email_confirmed_at || !auth.user?.id || !auth.access_token) throw fail(401, 'Confirma tu correo antes de iniciar sesión.');
+      return send(200, await session(auth.user), { 'Set-Cookie': cookie(auth.access_token, Math.min(auth.expires_in || 3600, 3600)) });
+    }
+
+    if (method === 'POST' && ['/api/confirm', '/api/reset'].includes(path)) {
+      const reset = path === '/api/reset';
+      const data = await json(request);
+      if (typeof data.token !== 'string' || !/^[A-Za-z0-9_-]{16,256}$/.test(data.token) ||
+          (reset && (typeof data.password !== 'string' || data.password.length < 12 || Buffer.byteLength(data.password) > 72))) throw badData();
+      const result = await upstream('/auth/v1/verify', { payload: { token_hash: data.token, type: reset ? 'recovery' : 'email' } });
+      if (!result.ok) throw fail(400, 'El enlace caducó o ya fue utilizado.');
+      if (reset) {
+        const auth = await result.json();
+        if (!auth.access_token || !isAllowed(auth.user?.email)) throw fail(403, 'El enlace no está disponible.');
+        const updated = await upstream('/auth/v1/user', { method: 'PUT', token: auth.access_token, payload: { password: data.password } });
+        if (!updated.ok) throw fail(400, 'No se pudo actualizar la contraseña. Solicita un nuevo enlace.');
+      }
+      return send(200, { message: reset ? 'Contraseña actualizada. Ya puedes ingresar.' : 'Correo confirmado. Ya puedes ingresar.' },
+        { 'Set-Cookie': cookie('', 0) });
+    }
+
+    if (method === 'POST' && path === '/api/logout') {
+      if (token) await upstream('/auth/v1/logout?scope=local', { token }).catch(() => {});
+      return send(200, {}, { 'Set-Cookie': cookie('', 0) });
+    }
+    let user;
+    if (token && /^[A-Za-z0-9_.-]{32,4096}$/.test(token)) {
+      const result = await upstream('/auth/v1/user', { token, method: 'GET' });
+      if (result.ok) user = await result.json();
+      if (!user?.email_confirmed_at || !user?.id || !isAllowed(user.email)) user = undefined;
+    }
+    if (method === 'GET' && path === '/api/session') return send(200, user ? await session(user) : guest);
+    if (!user) throw fail(401, 'Inicia sesión de nuevo.');
+
+    if (method === 'POST' && path === '/api/business') {
+      const { name, template } = await json(request);
+      const id = randomUUID();
+      const data = typeof name === 'string' && typeof template === 'string' && newBusiness(id, name.trim(), template);
+      if (!data || !validateBusiness(data, id)) throw badData();
+      const code = await rpc('create', { p_actor: user.id, p_id: id, p_data: data });
+      if (code !== 201) throw fail(code, 'No se pudo crear el negocio.');
+      return send(201, { ...data, version: 1, accessRole: 'admin' });
+    }
+
+    const target = path.match(/^\/api\/business\/([a-f0-9-]{36})\/(settings|website|catalog|offers|branches)$/);
+    if (method !== 'PUT' || !target) throw fail(404, 'Ruta desconocida.');
+    const [, id, section] = target;
+    const { businesses } = await session(user);
+    const current = businesses.find(business => business.id === id);
+    if (!current || !access(current.accessRole, section)) throw fail(403, 'Tu perfil no tiene acceso a este cambio.');
+    const { data, version } = await json(request);
+    if (version !== current.version) throw fail(409, 'Actualiza la página antes de volver a guardar.');
+    if (modules.includes(section) && !current.modules[section]) throw fail(409, 'Activa el módulo antes de editarlo.');
+    const { accessRole, version: oldVersion, ...next } = current;
+    let key = null;
+    if (section === 'website') {
+      next.website = pick(data, Object.keys(websiteDefaults));
+      if (!validateWebsite(next.website) || typeof data?.publish !== 'boolean') throw badData();
+      if (data.publish) key = current.website?.key ?? randomBytes(24).toString('hex');
+    } else if (section === 'settings') {
+      Object.assign(next, pick(data, settingsFields));
+      next.modules = pick(next.modules, modules);
+    } else {
+      if (!Array.isArray(data?.[section])) throw badData();
+      next[section] = data[section].map(item => pick(item, ['id', 'name', 'detail', 'value', 'active', ...recordFields]));
+    }
+    if (next.website) delete next.website.key;
+    if (!validateBusiness(next, id)) throw badData();
+    const code = await rpc('update', { p_actor: user.id, p_id: id, p_version: version, p_section: section, p_data: next, p_key: key });
+    if (code !== 200) throw fail(code, 'No se pudo guardar. Revisa tus permisos y actualiza la página.');
+    const updated = (await session(user)).businesses.find(business => business.id === id);
+    return send(200, updated);
+  }
+
+  return createServer({ requestTimeout: 30000, headersTimeout: 10000 }, (request, response) => {
+    handle(request, response).catch(error => {
+      if (response.headersSent) return response.destroy();
+      response.writeHead(error.status ?? 502, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      response.end(JSON.stringify({ error: error.status ? error.message : 'El servicio no está disponible.' }));
+    });
+  });
+}
+
+if (import.meta.main) {
+  const server = createHostedOffice({
+    supabaseUrl: process.env.SUPABASE_URL, publicKey: process.env.SUPABASE_PUBLISHABLE_KEY,
+    serviceKey: process.env.SUPABASE_SECRET_KEY, origin: process.env.OFICIO_ORIGIN,
+    pilotEmails: (process.env.OFICIO_PILOT_EMAILS ?? '').split(','),
+  });
+  server.listen(Number(process.env.PORT ?? 3000), process.env.HOST ?? '127.0.0.1');
+}

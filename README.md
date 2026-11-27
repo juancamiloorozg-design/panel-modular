@@ -74,3 +74,28 @@ for (const item of catalog?.items ?? []) {
 ```
 
 El JSON público contiene solo los módulos habilitados y los registros activos. Excluye cuentas, datos de sesión, correos y teléfonos internos. Publica direcciones y campos personalizados únicamente cuando deban aparecer en la web del cliente. La demo en Vercel permite previsualizar y exportar un archivo JSON, y la sincronización requiere el modo servidor.
+
+
+## Piloto alojado con Supabase
+
+El piloto usa el mismo panel con cuentas de correo verificadas y almacenamiento PostgreSQL. Usa un proyecto reservado para Oficio. Aplica la migración `supabase/migrations/202611270001_oficio_pilot.sql` antes de iniciar el servidor. El esquema privado almacena negocios y miembros. Solo el servidor llama las funciones PostgreSQL usando la clave secreta. La identidad del usuario se comprueba con Supabase Auth antes de cada operación administrativa.
+
+Configura estas variables en el servidor, sin incluir valores reales en Git:
+
+| Variable | Uso |
+| --- | --- |
+| `SUPABASE_URL` | URL HTTPS del proyecto |
+| `SUPABASE_PUBLISHABLE_KEY` | Clave publicable de Supabase Auth |
+| `SUPABASE_SECRET_KEY` | Clave secreta, reservada al servidor |
+| `OFICIO_ORIGIN` | Dominio exacto del piloto, por ejemplo https://oficio-piloto.example |
+| `OFICIO_PILOT_EMAILS` | Correos permitidos en el piloto separados por coma. Si se omite, el registro queda abierto |
+| `HOST`, `PORT` | Dirección y puerto del servidor Node. Usa 0.0.0.0 cuando el alojamiento lo requiera |
+
+Activa la confirmación de correo y configura un proveedor SMTP para los usuarios del piloto. En las plantillas de Supabase Auth, usa estos enlaces con el dominio del servidor configurado como Site URL:
+
+- Confirmar registro: `{{ .SiteURL }}/#type=signup&token={{ .TokenHash }}`
+- Recuperar contraseña: `{{ .SiteURL }}/#type=recovery&token={{ .TokenHash }}`
+
+Ejecuta `npm run start:hosted` detrás de HTTPS. El servidor guarda solo el token de acceso en una cookie HttpOnly con vigencia máxima de una hora. El modo demo existente se inicia con `npm start`. En el piloto, cada usuario crea su propio negocio. Los roles de miembros están modelados en la base de datos y todavía se asignan fuera de la interfaz. El registro de facturación permite administración manual del estado en la base de datos; el cobro automático queda pendiente.
+
+Cuando se publica un catálogo, el panel entrega la URL de datos y un fragmento HTML para insertar una lista básica en el sitio del cliente. El cliente también puede consumir la URL desde su propio diseño. Para el piloto, valida un cambio de precio entre dos navegadores, permisos entre dos cuentas y restauración de un respaldo antes de conectar una tienda real.

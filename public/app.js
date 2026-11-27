@@ -6,7 +6,13 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, character =>
 const money = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
 const storageKey = 'panel-modular-v1';
 const symbols = { home: '▦', catalog: '▤', offers: '◇', branches: '⌖', settings: '⚙', website: '↗' };
-const demo = document.querySelector('meta[name="panel-server"]') === null;
+const serverMode = document.querySelector('meta[name="panel-server"]')?.content;
+const demo = serverMode === undefined;
+const hosted = serverMode === 'hosted';
+const authLink = hosted ? new URLSearchParams(location.hash.slice(1)) : new URLSearchParams();
+let emailToken = authLink.get('token');
+let authMode = emailToken ? (authLink.get('type') === 'recovery' ? 'reset' : 'confirm') : 'login';
+if (emailToken) history.replaceState(null, '', location.pathname);
 const api = async (path, opts = {}) => {
   const response = await fetch('./api/' + path, {
     ...opts, headers: { 'Content-Type': 'application/json' },
@@ -205,7 +211,10 @@ function websiteSettings(business) {
     '<section class="card settings-card"><h2>Conexión con la página del cliente</h2>' +
     (demo ? '<p>Descarga el catálogo público en JSON e intégralo como archivo en la web del cliente. Cada descarga refleja los datos guardados en este navegador.</p>' :
       publication ? '<p>La web del cliente puede leer esta URL. El contenido se actualiza al guardar cambios en Oficio.</p>' +
-        '<pre class="integration-code"><code>' + esc(publication) + '</code></pre><p>Desactiva la publicación para revocar esta URL.</p>' :
+        '<pre class="integration-code"><code>' + esc(publication) + '</code></pre>' +
+        (hosted ? '<p>Para insertar el catálogo, pega este bloque HTML en la página del cliente.</p><pre class="integration-code"><code>' +
+          esc('<script src="' + location.origin + '/embed.js" data-catalogo="' + settings.key + '"></script>') + '</code></pre>' : '') +
+        '<p>Desactiva la publicación para revocar esta URL.</p>' :
         '<p>Activa la publicación y guarda para obtener una URL de lectura. Los datos públicos se pueden consultar sin iniciar sesión.</p>') +
     '<button class="subtle" type="button" id="download-website">Descargar catálogo público (JSON)</button></section>' +
     '<section class="card settings-card"><h2 class="preview-label">Vista previa del sitio</h2>' +
@@ -229,6 +238,24 @@ function downloadJson(data, name) {
 }
 
 function render() {
+  if (!role && hosted) {
+    $('.shell').classList.add('signed-out');
+    const reset = authMode === 'reset';
+    const confirm = authMode === 'confirm';
+    const recovery = authMode === 'recover';
+    const headings = { login: 'Ingresar a Oficio', signup: 'Crear cuenta', recover: 'Recuperar contraseña',
+      confirm: 'Confirmar correo', reset: 'Cambiar contraseña' };
+    const passwords = !confirm && !recovery ?
+      '<label class="field">Contraseña<input name="password" type="password" required minlength="12" maxlength="72" autocomplete="' +
+      (authMode === 'login' ? 'current-password' : 'new-password') + '"></label>' : '';
+    main.innerHTML = '<form id="login" class="card settings-card"><h1>' + headings[authMode] + '</h1>' +
+      (!confirm && !reset ? input('Correo', 'email', '', 'type="email" required maxlength="254" autocomplete="email"') : '') +
+      passwords + '<button class="primary">' + headings[authMode] + '</button></form>' +
+      '<div class="auth-actions"><button class="subtle" data-auth="login">Ingresar</button>' +
+      '<button class="subtle" data-auth="signup">Crear cuenta</button>' +
+      '<button class="subtle" data-auth="recover">Recuperar contraseña</button></div>';
+    return;
+  }
   if (!role) {
     $('.shell').classList.add('signed-out');
     main.innerHTML = '<form id="login" class="card settings-card"><h1>Ingresar al panel</h1>' +
@@ -239,6 +266,17 @@ function render() {
   }
   $('.shell').classList.remove('signed-out');
   const business = current();
+  if (hosted && !business) {
+    $('#business').innerHTML = '';
+    $('#nav').innerHTML = '';
+    $('#create-business').hidden = false;
+    $('#download-business').hidden = true;
+    $('#logout').hidden = false;
+    $('#mode').textContent = 'Cuenta de Oficio';
+    main.innerHTML = pageTitle('Configura tu negocio', 'Crea tu espacio para guardar tus datos y conectar tu catálogo.');
+    return;
+  }
+  if (hosted) role = business.accessRole;
   const labels = { home: 'Resumen', ...moduleLabels(business), settings: 'Configuración', website: 'Conectar sitio web' };
   const allowed = ['home', ...moduleKeys.filter(key => business.modules[key]), ...(access(role, 'settings') ? ['settings', 'website'] : [])];
   if (!allowed.includes(section)) section = 'home';
@@ -255,7 +293,7 @@ function render() {
   $('#avatar').textContent = initials(business.name);
   $('#mode').textContent = demo ? 'Modo demostración' : role === 'admin' ? 'Administrador' : role === 'editor' ? 'Editor' : 'Solo lectura';
   $('#logout').hidden = demo;
-  $('#create-business').hidden = !demo && role !== 'admin';
+  $('#create-business').hidden = !hosted && !demo && role !== 'admin';
   $('#download-business').hidden = role !== 'admin';
   main.innerHTML = section === 'home' ? summary(business, labels) : section === 'settings' ? settings(business) :
     section === 'website' ? websiteSettings(business) : collection(business, section, labels[section]);
@@ -283,6 +321,7 @@ async function createBusiness(form) {
       await api('business', { method: 'POST', body: JSON.stringify({ name, template }) });
     businesses = [...businesses, business];
     activeId = business.id;
+    if (hosted) role = business.accessRole;
     const persisted = !demo || saveDemo(businesses);
     editor.close();
     location.hash = 'settings';
@@ -392,6 +431,13 @@ main.addEventListener('input', event => {
 });
 
 main.addEventListener('click', event => {
+  const authButton = event.target.closest('[data-auth]');
+  if (authButton && hosted) {
+    authMode = authButton.dataset.auth;
+    emailToken = null;
+    render();
+    return;
+  }
   if (event.target.closest('#download-website') && role === 'admin') {
     const business = current();
     downloadJson(publicWebsite(business, { ...websiteDefaults, ...business.website }), 'catalogo-publico');
@@ -406,9 +452,18 @@ main.addEventListener('submit', event => {
   const form = event.target;
   saveForm(form, async values => {
     if (form.id === 'login') {
-      const session = await api('login', { method: 'POST', body: JSON.stringify(Object.fromEntries(values)) });
+      const credentials = Object.fromEntries(values);
+      if (hosted && authMode !== 'login') {
+        const result = await api(authMode, { method: 'POST', body: JSON.stringify({ ...credentials, token: emailToken }) });
+        authMode = 'login';
+        emailToken = null;
+        render();
+        notice(result.message);
+        return;
+      }
+      const session = await api('login', { method: 'POST', body: JSON.stringify(credentials) });
       ({ businesses, role } = session);
-      if (!businesses.some(item => item.id === activeId)) activeId = businesses[0].id;
+      if (!businesses.some(item => item.id === activeId)) activeId = businesses[0]?.id;
       navigate();
       return;
     }
@@ -457,7 +512,7 @@ if (demo) restore();
 else {
   try {
     const session = await api('session');
-    ({ businesses, role } = session);
+    if (!emailToken) ({ businesses, role } = session);
   } catch (error) { notice(error.message); }
 }
 navigate();

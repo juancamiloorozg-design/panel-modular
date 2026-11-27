@@ -6,6 +6,7 @@
   "engines": { "node": ">=24" },
   "scripts": {
     "start": "node server.js",
+    "start:hosted": "node server-hosted.js",
     "test": "node --test"
   }
 }
