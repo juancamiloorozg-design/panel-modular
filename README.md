@@ -55,3 +55,22 @@ Las pruebas cubren el arranque de la demo, los permisos por rol y espacio, la va
 - `public/` contiene la interfaz y el modelo compartido.
 - `server.js` sirve la demo y habilita la API autenticada al configurar cuentas.
 - `test/` contiene las pruebas de integración.
+
+## Conectar la página de un cliente
+
+En **Conectar sitio web**, configura el título, la descripción y los módulos que quieres mostrar. La vista previa aplica el logo y color del negocio. Si alojas el servidor de Oficio bajo HTTPS, un administrador puede activar la publicación y obtener una URL de lectura que no necesita cookies ni claves de acceso adicionales. Al desactivarla, esa URL queda revocada.
+
+En un sitio estático, descarga `catalogo-publico.json` y súbelo como cualquier otro archivo del sitio. Con el servidor de Oficio, usa la URL de lectura para recibir los cambios guardados en el panel. En cualquier caso, la web del cliente decide cómo representar los datos.
+
+```js
+const response = await fetch(urlDelCatalogo, { credentials: 'omit' });
+if (!response.ok) throw new Error('Catálogo no disponible');
+const { catalog } = await response.json();
+for (const item of catalog?.items ?? []) {
+  const row = document.createElement('li');
+  row.textContent = item.name;
+  document.querySelector('#catalogo').append(row);
+}
+```
+
+El JSON público contiene solo los módulos habilitados y los registros activos. Excluye cuentas, datos de sesión, correos y teléfonos internos. Publica direcciones y campos personalizados únicamente cuando deban aparecer en la web del cliente. La demo en Vercel permite previsualizar y exportar un archivo JSON, y la sincronización requiere el modo servidor.

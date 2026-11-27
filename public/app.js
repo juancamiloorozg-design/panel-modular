@@ -1,11 +1,11 @@
-import { seed, moduleKeys, moduleLabels, access, catalogFields, recordFields, newBusiness, validateBusiness } from './model.js';
+import { seed, moduleKeys, moduleLabels, access, catalogFields, recordFields, newBusiness, validateBusiness, websiteDefaults, publicWebsite, validateWebsite } from './model.js';
 
 const $ = selector => document.querySelector(selector);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, character =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
 const money = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
 const storageKey = 'panel-modular-v1';
-const symbols = { home: '▦', catalog: '▤', offers: '◇', branches: '⌖', settings: '⚙' };
+const symbols = { home: '▦', catalog: '▤', offers: '◇', branches: '⌖', settings: '⚙', website: '↗' };
 const demo = document.querySelector('meta[name="panel-server"]') === null;
 const api = async (path, opts = {}) => {
   const response = await fetch('./api/' + path, {
@@ -63,8 +63,9 @@ async function save(update, targetSection, version) {
     businesses = businesses.map(item => item.id === update.id ? update : item);
     return saveDemo(businesses);
   }
+  const data = targetSection === 'website' ? update.website : update;
   const result = await api('business/' + update.id + '/' + targetSection, {
-    method: 'PUT', body: JSON.stringify({ data: update, version }),
+    method: 'PUT', body: JSON.stringify({ data, version }),
   });
   businesses = businesses.map(item => item.id === update.id ? result : item);
   return true;
@@ -164,6 +165,69 @@ function settings(business) {
     '</div></section><button class="primary">Guardar cambios</button></form>';
 }
 
+function websitePreview(site) {
+  function cards(title, rows, details) {
+    if (!rows) return '';
+    return '<section class="web-section"><h3>' + esc(title) + '</h3><div class="web-items">' +
+      (rows.length ? rows.map(row => '<article><strong>' + esc(row.name) + '</strong>' +
+        details(row).filter(Boolean).map(value => '<span>' + esc(value) + '</span>').join('') +
+        '</article>').join('') : '<p>Sin registros activos.</p>') + '</div></section>';
+  }
+  return '<div class="web-sample ' + (site.layout === 'list' ? 'web-list' : 'web-cards') + '">' +
+    '<div class="web-sample-title">' + (site.logo ? '<img src="' + esc(site.logo) + '" alt="" referrerpolicy="no-referrer">' : '') +
+    '<div><h2>' + esc(site.headline) + '</h2>' + (site.intro ? '<p>' + esc(site.intro) + '</p>' : '') + '</div></div>' +
+    (site.catalog ? cards(site.catalog.title, site.catalog.items, item =>
+      [item.category, money.format(item.price), ...item.fields.map(field => field.label + ': ' + field.value)]) : '') +
+    cards('Promociones', site.offers, item => [item.description, item.discount + ' % de descuento']) +
+    cards('Sedes', site.branches, item => [item.address, item.hours]) + '</div>';
+}
+
+function websiteSettings(business) {
+  const settings = { ...websiteDefaults, ...business.website };
+  const publication = settings.key ? location.origin + '/api/public/website/' + encodeURIComponent(settings.key) : '';
+  const toggles = [
+    ['catalog', 'Catálogo activo'], ['offers', 'Promociones activas'],
+    ['branches', 'Sedes activas, con dirección y horario'], ['customFields', 'Campos personalizados del catálogo'],
+  ];
+  return pageTitle('Conectar sitio web', 'Prepara el contenido que verá el cliente en su página.') +
+    '<form id="website-form"><section class="card settings-card"><h2>Contenido y presentación</h2>' +
+    '<div class="fields">' + input('Título público', 'headline', settings.headline, 'maxlength="90" placeholder="Nombre del negocio"') +
+    input('Descripción pública', 'intro', settings.intro, 'maxlength="280"') +
+    '<label class="field">Diseño de la vista previa<select name="layout">' +
+    '<option value="cards"' + (settings.layout === 'cards' ? ' selected' : '') + '>Tarjetas</option>' +
+    '<option value="list"' + (settings.layout === 'list' ? ' selected' : '') + '>Lista</option></select></label></div>' +
+    '<p>El logo y el color se toman de <a class="text-action" href="#settings">Configuración</a>.</p><div class="checks">' +
+    toggles.map(([key, label]) => '<label><input type="checkbox" name="' + key + '"' +
+      (settings[key] ? ' checked' : '') + '> ' + esc(label) + '</label>').join('') + '</div>' +
+    (demo ? '' : '<div class="checks"><label><input type="checkbox" name="publish"' + (publication ? ' checked' : '') +
+      '> Publicar catálogo en una URL accesible desde cualquier sitio</label></div>') +
+    '<div class="website-actions"><button class="primary">Guardar apariencia</button></div></section></form>' +
+    '<section class="card settings-card"><h2>Conexión con la página del cliente</h2>' +
+    (demo ? '<p>Descarga el catálogo público en JSON e intégralo como archivo en la web del cliente. Cada descarga refleja los datos guardados en este navegador.</p>' :
+      publication ? '<p>La web del cliente puede leer esta URL. El contenido se actualiza al guardar cambios en Oficio.</p>' +
+        '<pre class="integration-code"><code>' + esc(publication) + '</code></pre><p>Desactiva la publicación para revocar esta URL.</p>' :
+        '<p>Activa la publicación y guarda para obtener una URL de lectura. Los datos públicos se pueden consultar sin iniciar sesión.</p>') +
+    '<button class="subtle" type="button" id="download-website">Descargar catálogo público (JSON)</button></section>' +
+    '<section class="card settings-card"><h2 class="preview-label">Vista previa del sitio</h2>' +
+    '<div id="website-preview">' + websitePreview(publicWebsite(business, settings)) + '</div></section>';
+}
+
+function websiteForm(values) {
+  return {
+    headline: String(values.get('headline')).trim(), intro: String(values.get('intro')).trim(), layout: values.get('layout'),
+    ...Object.fromEntries(['catalog', 'offers', 'branches', 'customFields'].map(key => [key, values.has(key)])),
+  };
+}
+
+function downloadJson(data, name) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name + '.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function render() {
   if (!role) {
     $('.shell').classList.add('signed-out');
@@ -175,8 +239,8 @@ function render() {
   }
   $('.shell').classList.remove('signed-out');
   const business = current();
-  const labels = { home: 'Resumen', ...moduleLabels(business), settings: 'Configuración' };
-  const allowed = ['home', ...moduleKeys.filter(key => business.modules[key]), ...(access(role, 'settings') ? ['settings'] : [])];
+  const labels = { home: 'Resumen', ...moduleLabels(business), settings: 'Configuración', website: 'Conectar sitio web' };
+  const allowed = ['home', ...moduleKeys.filter(key => business.modules[key]), ...(access(role, 'settings') ? ['settings', 'website'] : [])];
   if (!allowed.includes(section)) section = 'home';
   document.documentElement.style.setProperty('--accent', business.color);
   $('#business').innerHTML = businesses.map(item =>
@@ -193,7 +257,8 @@ function render() {
   $('#logout').hidden = demo;
   $('#create-business').hidden = !demo && role !== 'admin';
   $('#download-business').hidden = role !== 'admin';
-  main.innerHTML = section === 'home' ? summary(business, labels) : section === 'settings' ? settings(business) : collection(business, section, labels[section]);
+  main.innerHTML = section === 'home' ? summary(business, labels) : section === 'settings' ? settings(business) :
+    section === 'website' ? websiteSettings(business) : collection(business, section, labels[section]);
 }
 
 function openBusinessForm() {
@@ -229,12 +294,12 @@ async function createBusiness(form) {
 $('#create-business').addEventListener('click', openBusinessForm);
 $('#download-business').addEventListener('click', () => {
   const { version, ...business } = current();
-  const url = URL.createObjectURL(new Blob([JSON.stringify(business, null, 2)], { type: 'application/json' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = 'oficio-' + business.id + '.json';
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const { website, ...snapshot } = business;
+  if (website) {
+    const { key, ...appearance } = website;
+    snapshot.website = appearance;
+  }
+  downloadJson(snapshot, 'oficio-' + business.id);
 });
 
 function showEditor(id) {
@@ -313,6 +378,11 @@ $('#business').addEventListener('change', event => {
 });
 
 main.addEventListener('input', event => {
+  const webForm = event.target.closest('#website-form');
+  if (webForm) {
+    $('#website-preview').innerHTML = websitePreview(publicWebsite(current(), websiteForm(new FormData(webForm))));
+    return;
+  }
   if (!['search', 'filter'].includes(event.target.id)) return;
   query = $('#search').value;
   filter = $('#filter').value;
@@ -322,6 +392,11 @@ main.addEventListener('input', event => {
 });
 
 main.addEventListener('click', event => {
+  if (event.target.closest('#download-website') && role === 'admin') {
+    const business = current();
+    downloadJson(publicWebsite(business, { ...websiteDefaults, ...business.website }), 'catalogo-publico');
+    return;
+  }
   const button = event.target.closest('[data-edit]');
   if (button && access(role, section)) showEditor(button.dataset.edit);
 });
@@ -338,6 +413,14 @@ main.addEventListener('submit', event => {
       return;
     }
     const business = current();
+    if (form.id === 'website-form') {
+      const website = websiteForm(values);
+      if (!validateWebsite(website)) throw new Error('Revisa los datos de la página.');
+      const persisted = await save({ ...business, website: { ...website, publish: values.has('publish') } }, 'website', business.version);
+      render();
+      notice(persisted ? 'Apariencia guardada.' : 'Cambio aplicado durante esta visita.');
+      return;
+    }
     const config = Object.fromEntries(['name', 'industry', 'email', 'phone', 'logo', 'color', 'catalogLabel', ...catalogFields]
       .map(key => [key, String(values.get(key)).trim()]));
     if (!config.name || !config.catalogLabel) throw new Error('Completa el nombre del negocio y del catálogo.');

@@ -48,6 +48,11 @@ async function login(app, user) {
   return { cookie: header.split(';')[0], ...(await response.json()) };
 }
 
+async function getBusiness(app, cookie, id) {
+  const session = await app.request('/api/session', { cookie });
+  return (await session.json()).businesses.find(business => business.id === id);
+}
+
 function update(app, business, section, cookie, changes) {
   return app.request('/api/business/' + business.id + '/' + section, {
     method: 'PUT', cookie, body: { data: { ...business, ...changes }, version: business.version },
@@ -113,6 +118,51 @@ test('protege espacios y roles, valida cambios y los persiste en SQLite', async 
     const updated = (await catalog.json()).catalog[0];
     assert.equal(updated.extraTwo, 'Vidrio');
     assert.equal(updated.unexpected, undefined);
+
+    const configured = await update(app, workshop, 'catalog', admin.cookie, {
+      catalog: [
+        { id: 'c1', name: 'Cambio de aceite', detail: 'Mantenimiento', value: 80000, active: true, extra: '40 min' },
+        { id: 'c2', name: 'Servicio interno', detail: '', value: 1000, active: false, extra: '' },
+      ],
+    });
+    assert.equal(configured.status, 200);
+    const withCatalog = await configured.json();
+    const website = { headline: 'Taller del centro', intro: 'Agenda tu mantenimiento', layout: 'cards',
+      catalog: true, offers: false, branches: false, customFields: false, publish: true };
+    const publish = (business, cookie, config) => app.request('/api/business/' + business.id + '/website', {
+      method: 'PUT', cookie, body: { data: config, version: business.version },
+    });
+    assert.equal((await publish(changed, editor.cookie, website)).status, 403);
+    assert.equal((await publish(withCatalog, '', website)).status, 401);
+    assert.equal((await publish(withCatalog, admin.cookie, { ...website, layout: 'invalid' })).status, 422);
+    const savedSite = await publish(withCatalog, admin.cookie, website);
+    assert.equal(savedSite.status, 200);
+    const published = await savedSite.json();
+    const path = '/api/public/website/' + published.website.key;
+    const publicResult = await app.request(path, { headers: { origin: 'https://cliente.example' } });
+    assert.equal(publicResult.status, 200);
+    assert.equal(publicResult.headers.get('access-control-allow-origin'), '*');
+    assert.equal(publicResult.headers.get('cache-control'), 'no-store');
+    const publicData = await publicResult.json();
+    assert.equal(publicData.headline, website.headline);
+    assert.deepEqual(publicData.catalog.items, [{ name: 'Cambio de aceite', category: 'Mantenimiento', price: 80000, fields: [] }]);
+    assert.equal(publicData.branches, null);
+    assert.equal(publicData.email, undefined);
+    assert.equal(publicData.website, undefined);
+
+    const visibleMarket = await publish(await getBusiness(app, admin.cookie, market.id), admin.cookie, website);
+    assert.equal(visibleMarket.status, 200);
+    const marketForEditor = await getBusiness(app, editor.cookie, market.id);
+    assert.equal(marketForEditor.website, undefined);
+    const editorEdit = await update(app, marketForEditor, 'catalog', editor.cookie, { catalog: marketForEditor.catalog });
+    assert.equal(editorEdit.status, 200);
+    assert.equal((await editorEdit.json()).website, undefined);
+    const revoked = await publish(published, admin.cookie, { ...website, publish: false });
+    assert.equal(revoked.status, 200);
+    assert.equal((await app.request(path)).status, 404);
+    const republished = await publish(await revoked.json(), admin.cookie, { ...website, publish: true });
+    assert.equal(republished.status, 200);
+    assert.notEqual((await republished.json()).website.key, published.website.key);
 
     await app.request('/api/logout', { method: 'POST', cookie: reader.cookie });
     const loggedOut = await app.request('/api/session', { cookie: reader.cookie });

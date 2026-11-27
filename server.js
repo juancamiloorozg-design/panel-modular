@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
-import { access, seed, validateBusiness, newBusiness, catalogFields, recordFields } from './public/model.js';
+import { access, seed, validateBusiness, newBusiness, catalogFields, recordFields, publicWebsite, validateWebsite, websiteDefaults } from './public/model.js';
 
 const derive = promisify(scrypt);
 const roles = ['admin', 'editor', 'reader'];
@@ -54,6 +54,7 @@ export async function createPanel({ database = 'data/panel.db', accounts = [], s
     db = new DatabaseSync(database);
     db.exec('PRAGMA busy_timeout = 5000; CREATE TABLE IF NOT EXISTS businesses (id TEXT PRIMARY KEY, data TEXT NOT NULL, version INTEGER NOT NULL)');
     db.exec('CREATE TABLE IF NOT EXISTS business_owners (business_id TEXT PRIMARY KEY, username TEXT NOT NULL)');
+    db.exec("CREATE UNIQUE INDEX IF NOT EXISTS website_key ON businesses(json_extract(data, '$.website.key'))");
     const insert = db.prepare('INSERT OR IGNORE INTO businesses (id, data, version) VALUES (?, ?, 1)');
     for (const business of seed) insert.run(business.id, JSON.stringify(business));
   }
@@ -63,11 +64,15 @@ export async function createPanel({ database = 'data/panel.db', accounts = [], s
   let activeChecks = 0;
   const dummySalt = randomBytes(16);
   const row = id => db.prepare('SELECT data, version FROM businesses WHERE id = ?').get(id);
-  const serialize = record => ({ ...JSON.parse(record.data), version: record.version });
+  const serialize = (record, role = 'admin') => {
+    const business = { ...JSON.parse(record.data), version: record.version };
+    if (role !== 'admin') delete business.website;
+    return business;
+  };
   const businessIds = (user, name) => new Set([...user.businesses, ...db.prepare(
     'SELECT business_id FROM business_owners WHERE username = ?'
   ).all(name).map(entry => entry.business_id)]);
-  const view = (user, name) => user ? { role: user.role, businesses: [...businessIds(user, name)].map(id => serialize(row(id))) } :
+  const view = (user, name) => user ? { role: user.role, businesses: [...businessIds(user, name)].map(id => serialize(row(id), user.role)) } :
     { role: '', businesses: [] };
   const cookie = (token, seconds) => cookieName + '=' + token + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' +
     seconds + (secureCookie ? '; Secure' : '');
@@ -101,6 +106,14 @@ export async function createPanel({ database = 'data/panel.db', accounts = [], s
       return response.end(body);
     }
     if (demo || !path.startsWith('/api/')) return error(response, 404, 'Ruta desconocida.');
+    const publicRoute = path.match(/^\/api\/public\/website\/([a-f0-9]{48})$/);
+    if (publicRoute && method === 'GET') {
+      const record = db.prepare("SELECT data, version FROM businesses WHERE json_extract(data, '$.website.key') = ?")
+        .get(publicRoute[1]);
+      if (!record) return error(response, 404, 'Publicación no disponible.');
+      const business = serialize(record);
+      return send(response, 200, publicWebsite(business, business.website), { 'Access-Control-Allow-Origin': '*' });
+    }
     const origin = request.headers.origin;
     const expectedOrigin = (secureCookie ? 'https://' : 'http://') + request.headers.host;
     if (method !== 'GET' && ((origin && origin !== expectedOrigin) || request.headers['sec-fetch-site'] === 'cross-site' ||
@@ -169,7 +182,7 @@ export async function createPanel({ database = 'data/panel.db', accounts = [], s
       return send(response, 201, { ...business, version: 1 });
     }
 
-    const target = path.match(/^\/api\/business\/([a-z0-9-]{1,80})\/(settings|catalog|offers|branches)$/);
+    const target = path.match(/^\/api\/business\/([a-z0-9-]{1,80})\/(settings|catalog|offers|branches|website)$/);
     if (!target || method !== 'PUT') return error(response, 404, 'Ruta desconocida.');
     if (!user) return error(response, 401, 'Inicia sesión de nuevo.');
     const [, id, section] = target;
@@ -177,9 +190,16 @@ export async function createPanel({ database = 'data/panel.db', accounts = [], s
     const { data, version } = await readBody(request);
     const current = serialize(row(id));
     if (current.version !== version) return error(response, 409, 'Otro cambio se guardó primero. Actualiza la página y vuelve a intentarlo.');
-    if (section !== 'settings' && !current.modules[section]) return error(response, 409, 'Activa este módulo antes de editarlo.');
+    if (section !== 'settings' && section !== 'website' && !current.modules[section]) return error(response, 409, 'Activa este módulo antes de editarlo.');
     const update = { ...current, ...select(data, section === 'settings' ? catalogSettings : [section]) };
-    if (section === 'settings') update.modules = select(update.modules, ['catalog', 'offers', 'branches']);
+    if (section === 'website') {
+      const settings = select(data, Object.keys(websiteDefaults));
+      if (!validateWebsite(settings) || typeof data?.publish !== 'boolean') {
+        return error(response, 422, 'Revisa la configuración del sitio.');
+      }
+      update.website = settings;
+      if (data.publish) update.website.key = current.website?.key ?? randomBytes(24).toString('hex');
+    } else if (section === 'settings') update.modules = select(update.modules, ['catalog', 'offers', 'branches']);
     else if (Array.isArray(update[section])) {
       update[section] = update[section].map(item => select(item, ['id', 'name', 'detail', 'value', 'active', ...recordFields]));
     } else return error(response, 422, 'Revisa los datos antes de guardar.');
@@ -188,7 +208,7 @@ export async function createPanel({ database = 'data/panel.db', accounts = [], s
     const result = db.prepare('UPDATE businesses SET data = ?, version = version + 1 WHERE id = ? AND version = ?')
       .run(JSON.stringify(update), id, version);
     if (!result.changes) return error(response, 409, 'Otro cambio se guardó primero. Actualiza la página.');
-    return send(response, 200, { ...update, version: version + 1 });
+    return send(response, 200, serialize(row(id), user.role));
   }
 
   const server = createServer({ requestTimeout: 30000, headersTimeout: 10000 }, (request, response) => {
