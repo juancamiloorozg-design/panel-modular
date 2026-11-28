@@ -91,7 +91,7 @@ Configura estas variables en el servidor, sin incluir valores reales en Git:
 | `OFICIO_PILOT_EMAILS` | Correos permitidos en el piloto separados por coma. Si se omite, el registro queda abierto |
 | `HOST`, `PORT` | Dirección y puerto del servidor Node. Usa 0.0.0.0 cuando el alojamiento lo requiera |
 
-Activa la confirmación de correo y configura un proveedor SMTP para los usuarios del piloto. En las plantillas de Supabase Auth, usa estos enlaces con el dominio del servidor configurado como Site URL:
+Activa la confirmación de correo y configura el dominio del servidor como Site URL. La recuperación funciona con la plantilla predeterminada de Supabase usando PKCE. Solicita el enlace desde Oficio y ábrelo en el mismo navegador. Si habilitas SMTP propio, puedes usar estas plantillas alternativas:
 
 - Confirmar registro: `{{ .SiteURL }}/#type=signup&token={{ .TokenHash }}`
 - Recuperar contraseña: `{{ .SiteURL }}/#type=recovery&token={{ .TokenHash }}`

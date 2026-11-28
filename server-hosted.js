@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { access, newBusiness, validateBusiness, catalogFields, recordFields,
   websiteDefaults, publicWebsite, validateWebsite } from './public/model.js';
@@ -22,8 +22,13 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
   const cookieName = secure ? '__Host-oficio' : 'oficio-local';
   const allowed = new Set(pilotEmails.map(email => email.trim().toLowerCase()).filter(Boolean));
   const isAllowed = email => !allowed.size || allowed.has(email?.toLowerCase());
-  function cookie(token, seconds) {
-    return cookieName + '=' + token + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=' + seconds + (secure ? '; Secure' : '');
+  const recoveryCookieName = cookieName + '-recovery';
+  function cookie(token, seconds, name = cookieName) {
+    return name + '=' + token + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=' + seconds + (secure ? '; Secure' : '');
+  }
+  function readCookie(request, name) {
+    return request.headers.cookie?.split(';').map(part => part.trim())
+      .find(part => part.startsWith(name + '='))?.slice(name.length + 1);
   }
   const files = new Map(Object.entries({
     '/': [new URL('./panel.html', import.meta.url), 'text/html'],
@@ -109,7 +114,7 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
       throw fail(403, 'La solicitud debe venir desde Oficio.');
     }
     if (Number(request.headers['content-length']) > limit) throw fail(413, 'La solicitud supera el límite permitido.');
-    const token = request.headers.cookie?.split('; ').find(part => part.startsWith(cookieName + '='))?.slice(cookieName.length + 1);
+    const token = readCookie(request, cookieName);
 
     if (method === 'POST' && ['/api/signup', '/api/login', '/api/recover'].includes(path)) {
       const data = await json(request);
@@ -120,13 +125,18 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
       if (!isAllowed(email)) throw fail(403, 'El piloto todavía no está abierto para este correo.');
       if (path === '/api/signup' || path === '/api/recover') {
         const registration = path === '/api/signup';
-        const res = await upstream(registration ? '/auth/v1/signup' : '/auth/v1/recover',
-          { payload: registration ? { email, password } : { email } });
+        const verifier = registration ? '' : randomBytes(32).toString('base64url');
+        const res = await upstream(registration ? '/auth/v1/signup' : '/auth/v1/recover', {
+          payload: registration ? { email, password } : {
+            email, code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 's256',
+          },
+        });
         if (res.status === 429) throw fail(429, 'Espera unos minutos antes de volver a intentarlo.');
         if (res.status >= 500) throw fail(502, 'El servicio de correo no está disponible.');
         if (registration && res.ok && (await res.json()).access_token) throw fail(503, 'El registro debe exigir confirmación de correo.');
         return send(200, { message: registration ? 'Si el registro está disponible, recibirás un correo de confirmación.' :
-          'Si la cuenta existe, recibirás un correo de recuperación.' });
+          'Si la cuenta existe, recibirás un correo de recuperación. Ábrelo en este mismo navegador.' },
+          registration ? {} : { 'Set-Cookie': cookie(verifier, 1800, recoveryCookieName) });
       }
       const result = await upstream('/auth/v1/token?grant_type=password', { payload: { email, password } });
       if (!result.ok) throw fail(result.status === 429 ? 429 : 401, 'No pudimos iniciar sesión. Revisa el correo, la contraseña y la confirmación.');
@@ -140,7 +150,13 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
       const data = await json(request);
       if (typeof data.token !== 'string' || !/^[A-Za-z0-9_-]{16,256}$/.test(data.token) ||
           (reset && (typeof data.password !== 'string' || data.password.length < 12 || Buffer.byteLength(data.password) > 72))) throw badData();
-      const result = await upstream('/auth/v1/verify', { payload: { token_hash: data.token, type: reset ? 'recovery' : 'email' } });
+      const verifier = data.pkce === true && reset ? readCookie(request, recoveryCookieName) : undefined;
+      if (data.pkce === true && !/^[A-Za-z0-9_-]{43}$/.test(verifier ?? '')) {
+        throw fail(400, 'Solicita otro enlace y ábrelo en el mismo navegador.');
+      }
+      const result = verifier
+        ? await upstream('/auth/v1/token?grant_type=pkce', { payload: { auth_code: data.token, code_verifier: verifier } })
+        : await upstream('/auth/v1/verify', { payload: { token_hash: data.token, type: reset ? 'recovery' : 'email' } });
       if (!result.ok) throw fail(400, 'El enlace caducó o ya fue utilizado.');
       if (reset) {
         const auth = await result.json();
@@ -149,7 +165,7 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
         if (!updated.ok) throw fail(400, 'No se pudo actualizar la contraseña. Solicita un nuevo enlace.');
       }
       return send(200, { message: reset ? 'Contraseña actualizada. Ya puedes ingresar.' : 'Correo confirmado. Ya puedes ingresar.' },
-        { 'Set-Cookie': cookie('', 0) });
+        { 'Set-Cookie': [cookie('', 0), cookie('', 0, recoveryCookieName)] });
     }
 
     if (method === 'POST' && path === '/api/logout') {

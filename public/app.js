@@ -10,9 +10,14 @@ const serverMode = document.querySelector('meta[name="panel-server"]')?.content;
 const demo = serverMode === undefined;
 const hosted = serverMode === 'hosted';
 const authLink = hosted ? new URLSearchParams(location.hash.slice(1)) : new URLSearchParams();
-let emailToken = authLink.get('token');
-let authMode = emailToken ? (authLink.get('type') === 'recovery' ? 'reset' : 'confirm') : 'login';
-if (emailToken) history.replaceState(null, '', location.pathname);
+const recoveryCode = hosted ? new URLSearchParams(location.search).get('code') : null;
+const expiredRecovery = !!(hosted && authLink.get('type') === 'recovery' && !authLink.get('token') && !recoveryCode);
+let emailToken = recoveryCode ?? authLink.get('token');
+let authMode = recoveryCode ? 'reset' : emailToken ? (authLink.get('type') === 'recovery' ? 'reset' : 'confirm') :
+  expiredRecovery ? 'recover' : 'login';
+if (hosted && (emailToken || authLink.has('access_token') || authLink.has('error'))) {
+  history.replaceState(null, '', location.pathname);
+}
 const api = async (path, opts = {}) => {
   const response = await fetch('./api/' + path, {
     ...opts, headers: { 'Content-Type': 'application/json' },
@@ -454,7 +459,7 @@ main.addEventListener('submit', event => {
     if (form.id === 'login') {
       const credentials = Object.fromEntries(values);
       if (hosted && authMode !== 'login') {
-        const result = await api(authMode, { method: 'POST', body: JSON.stringify({ ...credentials, token: emailToken }) });
+        const result = await api(authMode, { method: 'POST', body: JSON.stringify({ ...credentials, token: emailToken, pkce: !!recoveryCode && authMode === 'reset' }) });
         authMode = 'login';
         emailToken = null;
         render();
@@ -512,7 +517,7 @@ if (demo) restore();
 else {
   try {
     const session = await api('session');
-    if (!emailToken) ({ businesses, role } = session);
+    if (!emailToken && !expiredRecovery) ({ businesses, role } = session);
   } catch (error) { notice(error.message); }
 }
 navigate();

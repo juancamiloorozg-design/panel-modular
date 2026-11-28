@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { createHostedOffice } from '../server-hosted.js';
 
@@ -10,6 +11,7 @@ const token = 'header.body.signature_with_enough_characters';
 test('valida el origen, usa Auth y restringe la API pública a datos publicados', async () => {
   const stored = new Map();
   let lastActor;
+  let recoveryChallenge;
   const auth = { id: owner, email: 'dueño@example.com', email_confirmed_at: '2026-11-27' };
   const reply = (data, status = 200) => Response.json(data, { status });
   const server = createHostedOffice({
@@ -18,6 +20,21 @@ test('valida el origen, usa Auth y restringe la API pública a datos publicados'
     fetcher: async (url, options) => {
       const path = url.pathname;
       const body = options.body ? JSON.parse(options.body) : {};
+      if (path === '/auth/v1/recover') {
+        assert.equal(body.code_challenge_method, 's256');
+        recoveryChallenge = body.code_challenge;
+        return reply({});
+      }
+      if (path === '/auth/v1/token' && url.searchParams.get('grant_type') === 'pkce') {
+        assert.equal(body.auth_code, '9a88af09-5de4-420f-b073-673f579cbe3e');
+        assert.equal(recoveryChallenge, createHash('sha256').update(body.code_verifier).digest('base64url'));
+        return reply({ user: auth, access_token: token });
+      }
+      if (path === '/auth/v1/user' && options.method === 'PUT') {
+        assert.equal(options.headers.Authorization, 'Bearer ' + token);
+        assert.equal(body.password, 'contraseña-nueva-para-prueba');
+        return reply(auth);
+      }
       if (path === '/auth/v1/token') return reply({ user: auth, access_token: token, expires_in: 3600 });
       if (path === '/auth/v1/user') return options.headers.Authorization === 'Bearer ' + token ? reply(auth) : reply({}, 401);
       assert.equal(options.headers.apikey, 'sb_secret_for_test');
@@ -60,6 +77,17 @@ test('valida el origen, usa Auth y restringe la API pública a datos publicados'
   const signup = { email: auth.email, password: 'un-password-valido' };
   assert.equal((await request('/api/login', { method: 'POST', data: signup, source: 'https://other.example' })).status, 403);
   assert.equal((await request('/api/business', { method: 'POST', data: { name: 'Taller', template: 'taller' } })).status, 401);
+  const resetData = { token: '9a88af09-5de4-420f-b073-673f579cbe3e', pkce: true, password: 'contraseña-nueva-para-prueba' };
+  assert.equal((await request('/api/reset', { method: 'POST', data: resetData })).status, 400);
+  const recovery = await request('/api/recover', { method: 'POST', data: { email: auth.email } });
+  assert.equal(recovery.status, 200);
+  const verifierCookie = recovery.headers.get('set-cookie');
+  assert.match(verifierCookie, /^__Host-oficio-recovery=[A-Za-z0-9_-]{43}; HttpOnly; SameSite=Strict; Path=\/; Max-Age=1800; Secure$/);
+  const reset = await request('/api/reset', {
+    method: 'POST', data: resetData, cookie: verifierCookie.split(';')[0],
+  });
+  assert.equal(reset.status, 200);
+  assert.match(reset.headers.get('set-cookie'), /__Host-oficio-recovery=;.*Max-Age=0/);
   const login = await request('/api/login', { method: 'POST', data: signup });
   assert.equal(login.status, 200);
   assert.deepEqual(await login.json(), { role: 'admin', businesses: [] });
