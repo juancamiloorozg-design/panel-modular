@@ -28,13 +28,9 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
   const files = new Map(Object.entries({
     '/': [new URL('./panel.html', import.meta.url), 'text/html'],
     '/app.js': [new URL('./public/app.js', import.meta.url), 'text/javascript'],
-    '/model.js': [new URL('./public/model.js', import.meta.url), 'text/javascript'],
+    '/model.js': [new URL('./public/model.js', import.meta.url), 'text/javascript', new URL('./public/model.mjs', import.meta.url)],
     '/styles.css': [new URL('./public/styles.css', import.meta.url), 'text/css'],
     '/embed.js': [new URL('./public/embed.js', import.meta.url), 'text/javascript'],
-  }).map(([url, [name, type]]) => {
-    let content = readFileSync(name, 'utf8');
-    if (url === '/') content = content.replace('<head>', '<head><meta name="panel-server" content="hosted">');
-    return [url, { content, type }];
   }));
 
   async function upstream(path, { key = publicKey, token, payload, method = 'POST' } = {}) {
@@ -89,8 +85,17 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
 
     const asset = method === 'GET' && files.get(path);
     if (asset) {
-      response.writeHead(200, { 'Content-Type': asset.type + '; charset=utf-8', 'Cache-Control': 'no-cache' });
-      return response.end(asset.content);
+      const [source, type, bundledSource] = asset;
+      let content;
+      try {
+        content = readFileSync(source, 'utf8');
+      } catch (error) {
+        if (error.code !== 'ENOENT' || !bundledSource) throw error;
+        content = readFileSync(bundledSource, 'utf8');
+      }
+      if (path === '/') content = content.replace('<head>', '<head><meta name="panel-server" content="hosted">');
+      response.writeHead(200, { 'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'no-cache' });
+      return response.end(content);
     }
     const published = path.match(/^\/api\/public\/website\/([a-f0-9]{48})$/);
     if (method === 'GET' && published) {
