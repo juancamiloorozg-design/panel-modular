@@ -1,49 +1,40 @@
-import { seed, moduleKeys, moduleLabels, access, businessSettings, catalogFields, recordFields, newBusiness, validateBusiness, validLogo, websiteDefaults, publicWebsite, validateWebsite, templateOptions } from './model.js?v=customization-2';
+import { moduleKeys, moduleLabels, access, businessSettings, catalogFields, recordFields, validLogo, websiteDefaults, publicWebsite, validateWebsite, templateOptions } from './model.js?v=customization-2';
+import { createStore, inactiveSubscription } from './store.js?v=subscription-1';
 
 const $ = selector => document.querySelector(selector);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, character =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
 const money = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
-const storageKey = 'panel-modular-v1';
 const symbols = { home: '▦', catalog: '▤', offers: '◇', branches: '⌖', settings: '⚙', website: '↗' };
-const serverMode = document.querySelector('meta[name="panel-server"]')?.content;
-const demo = serverMode === undefined;
-const hosted = serverMode === 'hosted';
-const authLink = hosted ? new URLSearchParams(location.hash.slice(1)) : new URLSearchParams();
-const recoveryCode = hosted ? new URLSearchParams(location.search).get('code') : null;
-const expiredRecovery = !!(hosted && authLink.get('type') === 'recovery' && !authLink.get('token') && !recoveryCode);
+const store = createStore(document.querySelector('meta[name="panel-server"]')?.content);
+const { capabilities } = store;
+const authLink = capabilities.emailAuth ? new URLSearchParams(location.hash.slice(1)) : new URLSearchParams();
+const recoveryCode = capabilities.emailAuth ? new URLSearchParams(location.search).get('code') : null;
+const expiredRecovery = authLink.get('type') === 'recovery' && !authLink.get('token') && !recoveryCode;
 let emailToken = recoveryCode ?? authLink.get('token');
 let authMode = recoveryCode ? 'reset' : emailToken ? (authLink.get('type') === 'recovery' ? 'reset' : 'confirm') :
   expiredRecovery ? 'recover' : 'login';
-if (hosted && (emailToken || authLink.has('access_token') || authLink.has('error'))) {
+if (emailToken || authLink.has('access_token') || authLink.has('error')) {
   history.replaceState(null, '', location.pathname);
 }
-const api = async (path, opts = {}) => {
-  const response = await fetch('./api/' + path, {
-    ...opts, headers: { 'Content-Type': 'application/json' },
-  });
-  const payload = await response.json();
-  if (!response.ok) throw new Error(payload.error);
-  return payload;
-};
-let businesses = structuredClone(seed);
-let activeId = seed[0].id;
-let role = demo ? 'admin' : '';
+let role = '';
+let saving = false;
 let query = '';
 let filter = 'all';
 let section = 'home';
 const main = $('#main');
 const editor = $('#editor');
-const current = () => businesses.find(business => business.id === activeId) ?? businesses[0];
+const current = store.current;
+const subscriptionReadOnly = () => Boolean(store.subscription && store.subscription.state !== 'active');
 const initials = name => name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
 const visibleFields = business => catalogFields.flatMap((field, index) => business[field] ?
   [[business[field], recordFields[index]]] : []);
 const status = item => '<span class="pill ' + (item.active ? 'active">Activo' : 'inactive">Inactivo') + '</span>';
-const notice = message => {
+const notice = (message, persistent = false) => {
   const target = editor.open ? $('#dialog-notice') : $('#notice');
   target.textContent = message;
   clearTimeout(notice.timer);
-  notice.timer = setTimeout(() => { target.textContent = ''; }, 4000);
+  if (!persistent) notice.timer = setTimeout(() => { target.textContent = ''; }, 4000);
 };
 const displayValue = (key, value) => ({ catalog: money.format(value), offers: value + ' %', branches: esc(value) })[key];
 const pageTitle = (name, description, controls = '') =>
@@ -65,7 +56,7 @@ function setupGuide(business, labels, keys, active) {
     title: 'Prepara tu catálogo web', detail: 'Elige qué verá el cliente y revisa la vista previa.',
     href: '#website', action: 'Configurar catálogo web', done: Boolean(business.website),
   });
-  if (canConfigure && !demo) steps.push({
+  if (canConfigure && capabilities.publish) steps.push({
     title: 'Publica cuando esté listo', detail: 'Obtén el enlace que podrá leer la página del cliente.',
     href: '#website', action: 'Ir a publicación', done: Boolean(business.website?.key),
   });
@@ -74,39 +65,6 @@ function setupGuide(business, labels, keys, active) {
     steps.map(step => '<li><div><strong>' + step.title + '</strong><p>' + esc(step.detail) + '</p></div>' +
       (step.done ? '<span class="setup-done">Completado</span>' : '<a class="text-action" href="' + step.href + '">' + step.action + ' <span aria-hidden="true">→</span></a>') +
       '</li>').join('') + '</ul></section>';
-}
-
-function restore() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(storageKey));
-    if (Array.isArray(saved?.businesses) && saved.businesses.length > 0 && saved.businesses.length <= 20 &&
-        saved.businesses.every(item => typeof item?.id === 'string' && validateBusiness(item, item.id)) &&
-        new Set(saved.businesses.map(item => item.id)).size === saved.businesses.length) {
-      businesses = saved.businesses;
-      activeId = saved.activeId;
-    }
-  } catch { /* The default demo also works without browser storage. */ }
-}
-
-function saveDemo(next) {
-  try {
-    localStorage.setItem(storageKey, JSON.stringify({ businesses: next, activeId }));
-    return true;
-  } catch { return false; }
-}
-
-async function save(update, targetSection, version) {
-  if (demo) {
-    if (!validateBusiness(update, update.id)) throw new Error('Revisa los datos antes de guardar.');
-    businesses = businesses.map(item => item.id === update.id ? update : item);
-    return saveDemo(businesses);
-  }
-  const data = targetSection === 'website' ? update.website : update;
-  const result = await api('business/' + update.id + '/' + targetSection, {
-    method: 'PUT', body: JSON.stringify({ data, version }),
-  });
-  businesses = businesses.map(item => item.id === update.id ? result : item);
-  return true;
 }
 
 function rowTable(business, key, entries, editable) {
@@ -167,7 +125,7 @@ function summary(business, labels) {
 }
 
 function collection(business, key, label) {
-  const editable = access(role, key);
+  const editable = access(role, key) && !subscriptionReadOnly();
   if (!business[key].length) {
     return pageTitle(label, 'Gestiona los registros de ' + business.name + '.') +
       '<section class="card collection-empty"><h2>' + (key === 'catalog' ? 'Tu catálogo está vacío' : 'Todavía no hay ' + label.toLocaleLowerCase('es')) + '</h2>' +
@@ -276,7 +234,7 @@ function websiteSettings(business) {
   const settings = { ...websiteDefaults, ...business.website };
   const labels = moduleLabels(business);
   const publication = settings.key ? location.origin + '/api/public/website/' + encodeURIComponent(settings.key) : '';
-  const embed = publication && hosted ? '<script src="' + location.origin + '/embed.js" data-catalogo="' + settings.key + '"></script>' : '';
+  const embed = publication && capabilities.embed ? '<script src="' + location.origin + '/embed.js" data-catalogo="' + settings.key + '"></script>' : '';
   const toggles = [
     ['catalog', labels.catalog], ['offers', labels.offers], ['branches', labels.branches],
     ['customFields', 'Campos personalizados del catálogo'],
@@ -291,14 +249,14 @@ function websiteSettings(business) {
     '<p>El logo y el color se toman de <a class="text-action" href="#settings">Configuración</a>.</p><div class="checks">' +
     toggles.map(([key, label]) => '<label><input type="checkbox" name="' + key + '"' +
       (settings[key] ? ' checked' : '') + '> ' + esc(label) + '</label>').join('') + '</div>' +
-    (demo ? '' : '<div class="website-publish"><label><input type="checkbox" name="publish"' + (publication ? ' checked' : '') +
-      '> Publicar catálogo web</label><p>Cualquier persona con el enlace podrá ver los registros activos que selecciones.</p></div>') +
+    (capabilities.publish ? '<div class="website-publish"><label><input type="checkbox" name="publish"' + (publication ? ' checked' : '') +
+      '> Publicar catálogo web</label><p>Cualquier persona con el enlace podrá ver los registros activos que selecciones.</p></div>' : '') +
     '<div class="website-actions"><button class="primary">Guardar cambios del sitio</button></div></section></form>' +
     '<section class="card settings-card website-block"><h2 class="preview-label">Vista previa del sitio</h2>' +
     '<div id="website-preview">' + websitePreview(publicWebsite(business, settings)) + '</div></section>' +
     '<section class="card settings-card website-block"><div class="integration-heading"><h2>Conexión con la web</h2>' +
-    '<span class="pill ' + (publication ? 'active">Publicado' : demo ? 'inactive">Demostración' : 'inactive">Sin publicar') + '</span></div>' +
-    (demo ? '<p>Puedes descargar un archivo JSON con los cambios guardados en este navegador.</p>' :
+    '<span class="pill ' + (publication ? 'active">Publicado' : capabilities.publish ? 'inactive">Sin publicar' : 'inactive">Demostración') + '</span></div>' +
+    (!capabilities.publish ? '<p>Puedes descargar un archivo JSON con los cambios guardados en este navegador.</p>' :
       publication ? '<p>Copia el enlace para conectarlo con la web. Una vez conectado, los datos se actualizan al guardar en Oficio.</p>' +
         '<pre class="integration-code"><code id="publication-url">' + esc(publication) + '</code></pre>' +
         '<button class="primary" type="button" data-copy-website="publication-url">Copiar enlace</button>' +
@@ -326,7 +284,20 @@ function downloadJson(data, name) {
 }
 
 function render() {
-  if (!role && hosted) {
+  ({ role } = store);
+  const subscription = role ? store.subscription : null;
+  const readOnly = subscriptionReadOnly();
+  const badge = $('#subscription-badge');
+  const planLabel = { demo: 'Demo', basic: 'Basic', pro: 'Pro' };
+  const stateLabel = { active: 'Activa', suspended: 'Suspendida', expired: 'Vencida' };
+  badge.hidden = !subscription;
+  if (subscription) {
+    badge.textContent = 'Plan ' + planLabel[subscription.plan] + ' · ' + stateLabel[subscription.state];
+    badge.classList.toggle('active', !readOnly);
+    badge.classList.toggle('inactive', readOnly);
+  }
+  $('#subscription-notice').hidden = !readOnly;
+  if (!role && capabilities.emailAuth) {
     $('.shell').classList.add('signed-out');
     const reset = authMode === 'reset';
     const confirm = authMode === 'confirm';
@@ -354,11 +325,12 @@ function render() {
   }
   $('.shell').classList.remove('signed-out');
   const business = current();
+  const { businesses } = store;
   const multipleBusinesses = businesses.length > 1;
   $('#business-picker').hidden = !multipleBusinesses;
   $('#business-name').hidden = !business || multipleBusinesses;
   $('#business-name').textContent = business?.name ?? '';
-  if (hosted && !business) {
+  if (!business) {
     $('#business').innerHTML = '';
     $('#nav').innerHTML = '';
     $('#create-business').hidden = false;
@@ -373,7 +345,6 @@ function render() {
       '<button class="primary" type="button" data-create-business>Crear negocio</button></section>';
     return;
   }
-  if (hosted) role = business.accessRole;
   const labels = { home: 'Resumen', ...moduleLabels(business), settings: 'Configuración', website: 'Conectar sitio web' };
   const allowed = ['home', ...moduleKeys.filter(key => business.modules[key]), ...(access(role, 'settings') ? ['settings', 'website'] : [])];
   if (!allowed.includes(section)) section = 'home';
@@ -388,13 +359,18 @@ function render() {
   $('#breadcrumb-business').textContent = business.name;
   $('#breadcrumb-section').textContent = labels[section];
   $('#avatar').textContent = initials(business.name);
-  $('#mode').textContent = demo ? 'Modo demostración' : role === 'admin' ? 'Administrador' : role === 'editor' ? 'Editor' : 'Solo lectura';
-  $('#logout').hidden = demo;
-  $('#create-business').hidden = !hosted && !demo && role !== 'admin';
+  $('#mode').textContent = store.modeLabel;
+  $('#logout').hidden = !capabilities.logout;
+  $('#create-business').hidden = !store.canCreateBusiness;
   $('#download-business').hidden = role !== 'admin';
   main.innerHTML = section === 'home' ? summary(business, labels) : section === 'settings' ? settings(business) :
     section === 'website' ? websiteSettings(business) : collection(business, section, labels[section]);
   if (section === 'settings') updateSettingsPreview($('#settings-form'), true);
+  if (readOnly) {
+    for (const control of main.querySelectorAll('#settings-form :is(input, select, textarea, button), #website-form :is(input, select, textarea, button)')) {
+      control.disabled = true;
+    }
+  }
 }
 
 function openBusinessForm() {
@@ -414,13 +390,7 @@ async function createBusiness(form) {
     const name = String(values.get('name')).trim();
     const template = String(values.get('template'));
     if (!name) throw new Error('Escribe el nombre del negocio.');
-    if (businesses.length >= 20) throw new Error('Puedes tener hasta 20 espacios de trabajo.');
-    const business = demo ? newBusiness(crypto.randomUUID(), name, template) :
-      await api('business', { method: 'POST', body: JSON.stringify({ name, template }) });
-    businesses = [...businesses, business];
-    activeId = business.id;
-    if (hosted) role = business.accessRole;
-    const persisted = !demo || saveDemo(businesses);
+    const persisted = await store.createBusiness(name, template);
     editor.close();
     location.hash = 'inicio';
     navigate();
@@ -459,27 +429,46 @@ function showEditor(id) {
     '<div class="dialog-actions">' + (item ? '<button type="button" class="danger" data-delete>Eliminar</button>' : '') +
     '<button class="primary">Guardar registro</button></div></form>';
   editor.dataset.id = id;
+  editor.dataset.businessId = business.id;
+  editor.dataset.section = key;
   editor.dataset.version = business.version ?? '';
   editor.showModal();
 }
 
 async function saveForm(form, action) {
-  const buttons = [...form.querySelectorAll('button')];
-  if (form.dataset.saving) return;
+  if (saving) return;
+  const buttons = [...form.querySelectorAll('button:not(:disabled)')];
+  saving = true;
   form.dataset.saving = 'true';
+  form.setAttribute('aria-busy', 'true');
   for (const button of buttons) button.disabled = true;
   try { await action(new FormData(form)); }
-  catch (error) { notice(error.message); }
+  catch (error) { reportError(error); }
   finally {
+    saving = false;
     delete form.dataset.saving;
+    form.removeAttribute('aria-busy');
     for (const button of buttons) button.disabled = false;
   }
+}
+
+function reportError(error) {
+  if (error.status === 401 && role && !store.role) {
+    if (editor.open) editor.close();
+    render();
+  }
+  if (error.status === 403 && error.message === inactiveSubscription) {
+    if (editor.open) editor.close();
+    render();
+  }
+  notice(error.message, error.status === 401 || error.status === 409);
 }
 
 async function updateCollection(form, deleting = false) {
   await saveForm(form, async values => {
     const business = current();
-    const key = section;
+    const key = editor.dataset.section;
+    if (!business || business.id !== editor.dataset.businessId) throw new Error('Vuelve a seleccionar el negocio antes de guardar.');
     const id = editor.dataset.id;
     const name = String(values.get('name')).trim();
     if (!deleting && !name) throw new Error('Escribe el nombre del registro.');
@@ -493,7 +482,7 @@ async function updateCollection(form, deleting = false) {
     const records = deleting ? business[key].filter(entry => entry.id !== id) :
       id ? business[key].map(entry => entry.id === id ? item : entry) : [...business[key], item];
     if (records.length > 500) throw new Error('Este módulo admite hasta 500 registros.');
-    const persisted = await save({ ...business, [key]: records }, key, Number(editor.dataset.version));
+    const persisted = await store.saveBusiness({ ...business, [key]: records }, key, Number(editor.dataset.version));
     editor.close();
     render();
     notice(persisted ? (deleting ? 'Registro eliminado.' : 'Registro guardado.') : 'Cambio aplicado durante esta visita.');
@@ -508,8 +497,7 @@ function navigate() {
 }
 
 $('#business').addEventListener('change', event => {
-  activeId = event.target.value;
-  if (demo) saveDemo(businesses);
+  store.selectBusiness(event.target.value);
   if (location.hash !== '#inicio') location.hash = 'inicio';
   else navigate();
 });
@@ -558,7 +546,7 @@ main.addEventListener('click', async event => {
     updateSettingsPreview(form);
     return;
   }
-  if (event.target.closest('[data-create-business]') && hosted && role && !current()) {
+  if (event.target.closest('[data-create-business]') && store.canCreateBusiness && !current()) {
     openBusinessForm();
     return;
   }
@@ -571,7 +559,7 @@ main.addEventListener('click', async event => {
     return;
   }
   const authButton = event.target.closest('[data-auth]');
-  if (authButton && hosted) {
+  if (authButton && capabilities.emailAuth && !saving) {
     authMode = authButton.dataset.auth;
     emailToken = null;
     render();
@@ -583,7 +571,7 @@ main.addEventListener('click', async event => {
     return;
   }
   const button = event.target.closest('[data-edit]');
-  if (button && access(role, section)) showEditor(button.dataset.edit);
+  if (button && access(role, section) && !subscriptionReadOnly()) showEditor(button.dataset.edit);
 });
 
 main.addEventListener('submit', event => {
@@ -592,17 +580,15 @@ main.addEventListener('submit', event => {
   saveForm(form, async values => {
     if (form.id === 'login') {
       const credentials = Object.fromEntries(values);
-      if (hosted && authMode !== 'login') {
-        const result = await api(authMode, { method: 'POST', body: JSON.stringify({ ...credentials, token: emailToken, pkce: !!recoveryCode && authMode === 'reset' }) });
+      const operation = capabilities.emailAuth ? authMode : 'login';
+      const result = await store.authenticate(operation, credentials, { token: emailToken, pkce: !!recoveryCode && operation === 'reset' });
+      if (operation !== 'login') {
         authMode = 'login';
         emailToken = null;
         render();
         notice(result.message);
         return;
       }
-      const session = await api('login', { method: 'POST', body: JSON.stringify(credentials) });
-      ({ businesses, role } = session);
-      if (!businesses.some(item => item.id === activeId)) activeId = businesses[0]?.id;
       navigate();
       return;
     }
@@ -610,7 +596,7 @@ main.addEventListener('submit', event => {
     if (form.id === 'website-form') {
       const website = websiteForm(values);
       if (!validateWebsite(website)) throw new Error('Revisa los datos de la página.');
-      const persisted = await save({ ...business, website: { ...website, publish: values.has('publish') } }, 'website', business.version);
+      const persisted = await store.saveBusiness({ ...business, website: { ...website, publish: values.has('publish') } }, 'website');
       render();
       notice(persisted ? 'Cambios del sitio guardados.' : 'Cambio aplicado durante esta visita.');
       return;
@@ -619,7 +605,7 @@ main.addEventListener('submit', event => {
       .map(key => [key, String(values.get(key)).trim()]));
     if (!config.name || !config.catalogLabel) throw new Error('Completa el nombre del negocio y del catálogo.');
     config.modules = Object.fromEntries(moduleKeys.map(key => [key, values.has(key)]));
-    const persisted = await save({ ...business, ...config }, 'settings', business.version);
+    const persisted = await store.saveBusiness({ ...business, ...config }, 'settings');
     render();
     notice(persisted ? 'Configuración guardada.' : 'Cambio aplicado durante esta visita.');
   });
@@ -638,20 +624,21 @@ editor.addEventListener('click', event => {
   if (event.target.closest('[data-delete]') && confirm('¿Eliminar este registro?')) updateCollection($('#entry-form'), true);
 });
 $('#logout').addEventListener('click', async () => {
+  if (saving) return;
+  const button = $('#logout');
+  saving = true;
+  button.disabled = true;
   try {
-    await api('logout', { method: 'POST' });
-    role = '';
-    businesses = [];
+    await store.logout();
     render();
-  } catch (error) { notice(error.message); }
+  } catch (error) { reportError(error); }
+  finally {
+    saving = false;
+    button.disabled = false;
+  }
 });
 
 addEventListener('hashchange', navigate);
-if (demo) restore();
-else {
-  try {
-    const session = await api('session');
-    if (!emailToken && !expiredRecovery) ({ businesses, role } = session);
-  } catch (error) { notice(error.message); }
-}
+try { await store.load({ recoveryPending: !!emailToken || expiredRecovery }); }
+catch (error) { reportError(error); }
 navigate();

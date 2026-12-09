@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { createPanel } from '../server.js';
+import { DatabaseSync } from 'node:sqlite';
+import { newBusiness } from '../public/model.js';
 
 const password = 'clave-de-prueba-local';
 const accounts = [
@@ -69,6 +71,123 @@ test('sirve la demo y sus recursos sin exponer la API', async () => {
     assert.equal((await app.request('/api/session')).status, 404);
     assert.equal(page.headers.get('x-frame-options'), 'DENY');
   } finally { await app.close(); }
+});
+
+test('responde 404 si SQLite no encuentra un negocio asignado a la cuenta', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'panel-negocio-ausente-'));
+  const database = join(folder, 'panel.db');
+  let app;
+  try {
+    app = await start({ accounts, database });
+    const admin = await login(app, 'admin');
+    const market = admin.businesses.find(business => business.id === 'mercado');
+    assert.ok(market);
+
+    const db = new DatabaseSync(database);
+    try {
+      db.exec('PRAGMA foreign_keys = OFF');
+      assert.equal(db.prepare('DELETE FROM businesses WHERE id = ?').run(market.id).changes, 1);
+    } finally {
+      db.close();
+    }
+
+    const missing = { error: 'Negocio no encontrado.' };
+    const saving = await update(app, market, 'settings', admin.cookie, { name: 'Mercado actualizado' });
+    assert.equal(saving.status, 404);
+    assert.deepEqual(await saving.json(), missing);
+
+    const session = await app.request('/api/session', { cookie: admin.cookie });
+    assert.equal(session.status, 404);
+    assert.deepEqual(await session.json(), missing);
+
+    const signingIn = await app.request('/api/login', { method: 'POST', body: { user: 'admin', password } });
+    assert.equal(signingIn.status, 404);
+    assert.deepEqual(await signingIn.json(), missing);
+    assert.equal(signingIn.headers.get('set-cookie'), null);
+  } finally {
+    if (app) await app.close();
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test('migra SQLite, conserva las cuentas al reiniciar y limita la edición por membresía y suscripción', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'oficio-suscripcion-'));
+  const database = join(folder, 'panel.db');
+  let app;
+  let db;
+  try {
+    db = new DatabaseSync(database);
+    db.exec(`
+      CREATE TABLE businesses (id TEXT PRIMARY KEY, data TEXT NOT NULL, version INTEGER NOT NULL);
+      CREATE TABLE business_owners (business_id TEXT PRIMARY KEY, username TEXT NOT NULL);
+    `);
+    const legacy = newBusiness('taller-anterior', 'Taller anterior', 'taller');
+    legacy.website = { headline: 'Taller anterior', intro: '', layout: 'cards', catalog: true,
+      offers: false, branches: false, customFields: false, key: 'a'.repeat(48) };
+    db.prepare('INSERT INTO businesses VALUES (?, ?, 7)').run(legacy.id, JSON.stringify(legacy));
+    db.prepare('INSERT INTO business_owners VALUES (?, ?)').run(legacy.id, 'admin');
+    db.close();
+    db = null;
+
+    app = await start({ accounts, database });
+    const initial = await login(app, 'admin');
+    assert.ok(initial.businesses.some(business => business.id === legacy.id && business.version === 7));
+    await app.close();
+    app = null;
+
+    app = await start({ database });
+    const admin = await login(app, 'admin');
+    const workshop = admin.businesses.find(business => business.id === legacy.id);
+    const market = admin.businesses.find(business => business.id === 'mercado');
+    assert.equal(workshop.status, 'active');
+    assert.equal(workshop.plan, 'demo');
+    assert.equal(workshop.accessRole, 'admin');
+
+    db = new DatabaseSync(database);
+    db.prepare('UPDATE business_members SET role = ? WHERE user = ? AND business_id = ?').run('reader', 'admin', market.id);
+    const readOnlyByRole = await getBusiness(app, admin.cookie, market.id);
+    assert.equal(readOnlyByRole.accessRole, 'reader');
+    assert.equal((await update(app, market, 'catalog', admin.cookie, { catalog: [] })).status, 403);
+
+    const updateSubscription = db.prepare('UPDATE businesses SET plan = ?, status = ?, expires_at = ? WHERE id = ?');
+    const inactive = { error: 'La suscripción de este negocio está inactiva o vencida.' };
+    for (const [status, date, state] of [['suspended', null, 'suspended'], ['active', '2000-01-01T00:00:00Z', 'expired']]) {
+      updateSubscription.run('pro', status, date, workshop.id);
+      const current = await getBusiness(app, admin.cookie, workshop.id);
+      assert.equal(current.plan, 'pro');
+      assert.equal(current.status, status);
+      assert.equal(current.expires_at, date);
+      assert.equal(current.subscription_state, state);
+      assert.equal(current.version, 7);
+      for (const [section, changes] of [['settings', { name: 'Bloqueado' }], ['catalog', { catalog: [] }]]) {
+        const blocked = await update(app, current, section, admin.cookie, changes);
+        assert.equal(blocked.status, 403);
+        assert.deepEqual(await blocked.json(), inactive);
+      }
+      const publication = await app.request('/api/business/' + workshop.id + '/website', {
+        method: 'PUT', cookie: admin.cookie, body: { data: { ...legacy.website, publish: false }, version: current.version },
+      });
+      assert.equal(publication.status, 403);
+      assert.deepEqual(await publication.json(), inactive);
+      const publicCatalog = await app.request('/api/public/website/' + legacy.website.key);
+      assert.equal(publicCatalog.status, 200);
+      const publicData = await publicCatalog.json();
+      assert.equal(publicData.headline, legacy.website.headline);
+      assert.equal(publicData.plan, undefined);
+    }
+
+    updateSubscription.run('basic', 'active', '2999-01-01T00:00:00Z', workshop.id);
+    const restored = await update(app, workshop, 'settings', admin.cookie, { name: 'Taller reactivado', plan: 'pro' });
+    assert.equal(restored.status, 200);
+    const saved = await restored.json();
+    assert.equal(saved.name, 'Taller reactivado');
+    assert.equal(saved.plan, 'basic');
+    assert.equal(saved.version, 8);
+  } finally {
+    db?.close();
+    if (app) await app.close();
+    await rm(folder, { recursive: true, force: true });
+  }
 });
 
 test('protege espacios y roles, valida cambios y los persiste en SQLite', async () => {
