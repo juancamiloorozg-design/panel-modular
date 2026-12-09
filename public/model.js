@@ -30,17 +30,30 @@ export const seed = [
 ];
 
 export const moduleKeys = ['catalog', 'offers', 'branches'];
+export const catalogFields = ['fieldLabel', 'fieldTwo', 'fieldThree'];
+export const recordFields = ['extra', 'extraTwo', 'extraThree'];
+export const businessSettings = [
+  'name', 'industry', 'logo', 'color', 'summaryText', 'email', 'phone', 'catalogLabel', 'offersLabel', 'branchesLabel', ...catalogFields,
+];
 
 export function moduleLabels(business) {
-  return { catalog: business.catalogLabel, offers: 'Promociones', branches: 'Sedes' };
+  return {
+    catalog: business.catalogLabel || 'Catálogo',
+    offers: business.offersLabel || 'Promociones',
+    branches: business.branchesLabel || 'Sedes',
+  };
 }
 
 export function access(role, section) {
   return role === 'admin' || (role === 'editor' && section !== 'settings' && section !== 'website');
 }
 
-export const catalogFields = ['fieldLabel', 'fieldTwo', 'fieldThree'];
-export const recordFields = ['extra', 'extraTwo', 'extraThree'];
+export function validLogo(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password;
+  } catch { return false; }
+}
 
 const templates = {
   tienda: ['Comercio', 'Productos', 'Unidad de venta', '#1c5746', true],
@@ -49,13 +62,20 @@ const templates = {
   blanco: ['', 'Catálogo', '', '#1c5746', false],
 };
 
+export const templateOptions = [
+  { value: 'blanco', label: 'Empezar desde cero', detail: 'Elige los módulos y el nombre de tu catálogo en Configuración.' },
+  { value: 'servicios', label: 'Servicios', detail: 'Catálogo de servicios con duración y módulo de sedes.' },
+  { value: 'tienda', label: 'Comercio', detail: 'Catálogo de productos, promociones y sedes.' },
+  { value: 'taller', label: 'Taller', detail: 'Catálogo de servicios con duración estimada y módulo de sedes.' },
+];
+
 export function newBusiness(id, name, template) {
   if (!Object.hasOwn(templates, template)) return null;
   const [industry, catalogLabel, fieldLabel, color, offers] = templates[template];
   return {
     id, name, industry, color, catalogLabel, fieldLabel, fieldTwo: '', fieldThree: '',
     logo: '', email: '', phone: '', catalog: [], offers: [], branches: [],
-    modules: { catalog: true, offers, branches: template !== 'blanco' },
+    modules: { catalog: template !== 'blanco', offers, branches: template !== 'blanco' },
   };
 }
 
@@ -64,13 +84,10 @@ export function validateBusiness(input, id) {
   const settings = ['name', 'industry', 'catalogLabel', 'fieldLabel', 'email', 'phone'];
   if (!input || !settings.every(key => str(input[key], 90)) || !input.name.trim() || !input.catalogLabel.trim()) return false;
   if (typeof input.color !== 'string' || !/^#[a-f0-9]{6}$/i.test(input.color) || input.id !== id || !str(input.logo, 500)) return false;
-  if (!/^[a-z0-9-]{1,80}$/.test(id) || !catalogFields.slice(1).every(key => str(input[key] ?? '', 90))) return false;
-  if (input.logo) {
-    try {
-      const logo = new URL(input.logo);
-      if (logo.protocol !== 'https:' || logo.username || logo.password) return false;
-    } catch { return false; }
-  }
+  const optionalLabels = ['offersLabel', 'branchesLabel', ...catalogFields.slice(1)];
+  if (!/^[a-z0-9-]{1,80}$/.test(id) || !optionalLabels.every(key => str(input[key] ?? '', 90))) return false;
+  if (!str(input.summaryText ?? '', 160)) return false;
+  if (input.logo && !validLogo(input.logo)) return false;
   return moduleKeys.every(key => typeof input.modules?.[key] === 'boolean' &&
     Array.isArray(input[key]) && input[key].length <= 500 &&
     new Set(input[key].map(item => item?.id)).size === input[key].length &&
@@ -95,6 +112,7 @@ export function publicWebsite(business, settings) {
     color: business.color,
     logo: business.logo,
     layout: settings.layout,
+    labels: moduleLabels(business),
     catalog: settings.catalog && business.modules.catalog ? {
       title: business.catalogLabel,
       items: business.catalog.filter(item => item.active).map(item => ({
