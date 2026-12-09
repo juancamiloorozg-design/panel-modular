@@ -2,18 +2,15 @@
 
 Panel administrativo configurable para negocios.
 
-[**Abrir Oficio en Vercel**](https://panel-modular.vercel.app/) · [Demo en GitHub Pages](https://juancamiloorozg-design.github.io/panel-modular/)
+[Demo en Vercel](https://panel-modular.vercel.app/) · [Demo en GitHub Pages](https://juancamiloorozg-design.github.io/panel-modular/)
 
-La demo incluye dos espacios ficticios, Mercado Raíz y Distrito Barber, para mostrar las diferencias entre una tienda y una barbería con el mismo código.
+## Qué incluye
 
-## Funcionalidades
-
-- Resumen con conteos del catálogo, promociones y sedes.
-- Identidad editable con nombre, color, logo por URL HTTPS y datos de contacto.
-- Módulos opcionales y catálogo con nombre configurable y hasta tres campos adicionales, por ejemplo unidad de venta o duración.
-- Creación de negocios con plantillas de tienda, servicios, taller o en blanco.
-- Búsqueda por texto, filtro de estado, gestión de registros y exportación JSON del espacio activo.
-- Roles de administrador, editor y solo lectura en modo servidor, con acceso limitado a los espacios que se asignen a cada cuenta.
+- Resumen, catálogo, promociones y sedes con módulos y nombres de menú configurables.
+- Personalización de la identidad y del encabezado, con vista previa antes de guardar.
+- Creación de negocios desde cero o con plantillas de comercio, servicios y taller.
+- Filtros, edición de registros, exportación JSON y publicación de un catálogo de solo lectura.
+- Cuentas y roles por negocio en SQLite. Los negocios suspendidos o vencidos pueden consultarse y exportarse según los permisos de cada cuenta.
 
 ## Probar la demo
 
@@ -23,44 +20,85 @@ Requiere Node.js 24 o superior. No hay dependencias externas.
 npm start
 ```
 
-Abre http://127.0.0.1:3000. Prueba cambiar de negocio y luego entra en **Configuración**. Los cambios de la demo se guardan en el navegador. Usa datos ficticios en la demo pública. También puedes publicar la carpeta `public/` en un alojamiento estático como GitHub Pages.
+Abre http://127.0.0.1:3000. En una instalación nueva, sin cuentas ni base con usuarios, se abre el modo demostración. Los cambios de la demo se guardan en el navegador. También puedes publicar `public/` como sitio estático. Usa datos ficticios en la demo pública.
 
 ## Ejecutar con cuentas y SQLite
 
-Define las cuentas mediante `PANEL_ACCOUNTS` y ejecuta `npm start`. Este ejemplo de PowerShell usa una contraseña ilustrativa que debes sustituir antes de crear tu cuenta.
+Para iniciar una instalación local con cuentas, configura `PANEL_ACCOUNTS` con el secreto de arranque. En este ejemplo de PowerShell, sustituye `TU-CLAVE-DE-12-O-MAS-CARACTERES` antes de ejecutar el servidor.
 
 ```powershell
-$env:PANEL_ACCOUNTS='[{"user":"admin","password":"CAMBIA-ESTA-CLAVE","role":"admin","businesses":["mercado","barberia"]}]'
+$env:PANEL_ACCOUNTS='[{"user":"admin","password":"TU-CLAVE-DE-12-O-MAS-CARACTERES","role":"admin","businesses":["mercado","barberia"]}]'
 npm start
 ```
 
-| Rol | Alcance dentro de los espacios asignados |
+| Rol en el negocio | Alcance |
 | --- | --- |
-| `admin` | Configuración y edición de módulos habilitados |
-| `editor` | Edición de módulos habilitados |
-| `reader` | Consulta de módulos habilitados |
+| `admin` | Configuración, edición y exportación del negocio |
+| `editor` | Edición de los módulos habilitados |
+| `reader` | Consulta de los módulos habilitados |
 
-El servidor inicializa los dos espacios de ejemplo y guarda los cambios en `data/panel.db`. Usa `PANEL_DB` para elegir otra ruta. Las cuentas y los espacios iniciales se definen en la configuración del servidor y el código, respectivamente. Cada espacio nuevo del modo servidor queda asociado a la cuenta que lo creó. Las sesiones duran hasta ocho horas, caducan tras 30 minutos de inactividad y se reinician con el proceso. El proxy debe conservar el encabezado Host original para que la API pueda comprobar el origen. Para un despliegue con cuentas, sirve la aplicación detrás de HTTPS, configura `PANEL_SECURE_COOKIE=1` y usa un volumen persistente para la base de datos.
+Al arrancar, Oficio inicializa o migra la base. `PANEL_ACCOUNTS` se usa una sola vez, mientras la tabla de usuarios está vacía. Las cuentas y sus roles quedan guardados en SQLite. Tras practicar un inicio de sesión, puedes retirar el secreto de arranque y reiniciar con la misma base. Cambiar esa variable después de la inicialización no cambia las contraseñas ni los roles existentes.
 
-## Pruebas
+## Despliegue con disco persistente
 
-```bash
-npm test
+Publica el backend SQLite en **un proceso de Node.js de larga duración con un disco persistente**, por ejemplo una VM o un servicio de Render con disco. Ejecuta `npm start` y monta el volumen antes de arrancar. Para SQLite y sesiones en memoria, utiliza una sola instancia de la aplicación. [Discos persistentes de Render](https://render.com/docs/disks)
+
+La demo puede quedarse como sitio estático en Vercel o GitHub Pages. Vercel Functions tiene un sistema de archivos de solo lectura y usa `/tmp` como espacio temporal. Para conservar cuentas y cambios del catálogo entre reinicios con este backend, usa el servidor con disco persistente. [Sistema de archivos de Vercel Functions](https://vercel.com/docs/functions/runtimes#file-system-support)
+
+| Variable | Configuración |
+| --- | --- |
+| `PANEL_DB` | Ruta absoluta dentro del volumen, por ejemplo `/var/data/oficio/panel.sqlite`. El servidor local usa `data/panel.db` por defecto. |
+| `PANEL_SECURE_COOKIE` | `1` cuando los usuarios acceden por HTTPS. |
+| `PORT` | Puerto HTTP interno. Usa el que asigna el proveedor o deja `3000` para una VM con proxy local. |
+| `HOST` | `127.0.0.1` detrás de un proxy en la misma máquina. En contenedores o plataformas que necesitan alcanzar el proceso, usa `0.0.0.0`. |
+| `PANEL_ACCOUNTS` | Secreto de arranque para inicializar una base sin usuarios. |
+
+Ejemplo para un servicio con disco montado en `/var/data` y HTTPS terminado por la plataforma:
+
+```sh
+export PANEL_DB=/var/data/oficio/panel.sqlite
+export PANEL_SECURE_COOKIE=1
+export HOST=0.0.0.0
+export PORT=10000
+umask 077
+npm start
 ```
 
-Las pruebas cubren el arranque de la demo, los permisos por rol y espacio, la validación y persistencia de cambios y el control de versiones de los registros.
+Crea el directorio de la base con acceso de escritura para el usuario del proceso y acceso exclusivo para operadores autorizados. En Linux, usa permisos `0700` para el directorio y `0600` para la base y sus copias. En Windows, configura los permisos equivalentes con ACL. Mantén toda la base, sus archivos auxiliares de SQLite y los respaldos fuera de `public/` y del repositorio. Configura los secretos en el proveedor y conserva el encabezado `Host` público en el proxy para la validación del origen. Las sesiones duran hasta ocho horas, tienen un límite de 30 minutos de inactividad y se reinician con el proceso.
 
-## Estructura
+## Gestionar suscripciones
 
-- `public/` contiene la interfaz y el modelo compartido.
-- `server.js` sirve la demo y habilita la API autenticada al configurar cuentas.
-- `test/` contiene las pruebas de integración.
+Ejecuta la utilidad en el servidor, desde una cuenta del sistema autorizada, con `PANEL_DB` apuntando a la **misma ruta absoluta que usa Oficio**. La utilidad exige que el archivo exista. Muestra el ID, el nombre, el plan, el estado, el vencimiento y la versión. No muestra credenciales ni modifica los registros del catálogo.
+
+```sh
+npm run oficio:db -- listar
+npm run oficio:db -- ver mercado
+npm run oficio:db -- actualizar mercado --plan pro --estado active --vence 2027-01-01T05:00:00Z
+```
+
+El último comando muestra los valores antes y después. Para guardarlos, repite la operación con `--aplicar` y la `--version` que devolvió la vista previa. Por ejemplo, si la versión era `7`:
+
+```sh
+npm run oficio:db -- actualizar mercado --plan pro --estado active --vence 2027-01-01T05:00:00Z --aplicar --version 7
+```
+
+Puedes cambiar solo uno de los campos. Los planes son `demo`, `basic` y `pro`. Los estados son `active` y `suspended`. `--vence sin-vencimiento` quita la fecha. Una fecha sin hora vence a las 00:00 UTC de ese día. Usa una hora terminada en `Z` para establecer el instante exacto. Si la versión cambió desde la vista previa, la utilidad rechaza la operación y puedes volver a consultar el negocio antes de aplicarla.
+
+## Respaldar y restaurar
+
+Antes de migrar o hacer cambios administrativos, genera un respaldo en un directorio privado que exista. Usa un nombre nuevo en cada ejecución.
+
+```sh
+npm run oficio:db -- respaldar /var/data/oficio/backups/oficio-2026-12-09.sqlite
+```
+
+La utilidad usa el respaldo en línea de SQLite, comprueba la integridad y publica la copia terminada con permisos de archivo privados en sistemas POSIX. Requiere un sistema de archivos con soporte de enlaces duros y conserva cualquier archivo que ya exista en el destino. Conserva además una copia cifrada fuera del volumen y limita su acceso. El respaldo incluye datos del negocio y hashes de contraseñas. [API de respaldo de Node.js](https://nodejs.org/download/release/latest-v24.x/docs/api/sqlite.html#sqlitebackup-sourcedb-path-options)
+
+Para restaurar, valida primero una copia en un entorno separado. Detén Oficio, conserva la base actual y sus archivos auxiliares, y copia el respaldo verificado a una ruta limpia del volumen. Ajusta sus permisos, apunta `PANEL_DB` a esa ruta y arranca el servicio. Comprueba que puedes iniciar sesión y consultar un negocio antes de reabrir el acceso. No reutilices archivos `-wal`, `-shm` o `-journal` de la base anterior con la restaurada.
 
 ## Conectar la página de un cliente
 
-En **Conectar sitio web**, configura el título, la descripción y los módulos que quieres mostrar. La vista previa aplica el logo y color del negocio. Si alojas el servidor de Oficio bajo HTTPS, un administrador puede activar la publicación y obtener una URL de lectura que no necesita cookies ni claves de acceso adicionales. Al desactivarla, esa URL queda revocada.
-
-En un sitio estático, descarga `catalogo-publico.json` y súbelo como cualquier otro archivo del sitio. Con el servidor de Oficio, usa la URL de lectura para recibir los cambios guardados en el panel. En cualquier caso, la web del cliente decide cómo representar los datos.
+En **Conectar sitio web**, configura el título, la descripción y los módulos visibles. En modo servidor, un administrador puede publicar el catálogo y obtener una URL de lectura que la página del cliente consume sin cookies. Al despublicarlo, el enlace anterior queda revocado. En la demo estática, puedes descargar `catalogo-publico.json` para integrarlo como un archivo.
 
 ```js
 const response = await fetch(urlDelCatalogo, { credentials: 'omit' });
@@ -73,4 +111,16 @@ for (const item of catalog?.items ?? []) {
 }
 ```
 
-El JSON público contiene solo los módulos habilitados y los registros activos. Excluye cuentas, datos de sesión, correos y teléfonos internos. Publica direcciones y campos personalizados únicamente cuando deban aparecer en la web del cliente. La demo en Vercel permite previsualizar y exportar un archivo JSON, y la sincronización requiere el modo servidor.
+El JSON público contiene los módulos seleccionados y sus registros activos. Publica direcciones y campos personalizados solo cuando deban aparecer en la web del cliente.
+
+## Pruebas y estructura
+
+```sh
+npm test
+```
+
+- `server.js` inicia el servidor en modo demostración o autenticado.
+- `src/` contiene SQLite, autenticación y las utilidades HTTP.
+- `public/` contiene la interfaz, el modelo y el acceso a datos del navegador.
+- `scripts/oficio-db.js` administra las suscripciones y genera respaldos.
+- `test/` verifica rutas, permisos, persistencia, revocación del catálogo y bloqueo por suscripción.

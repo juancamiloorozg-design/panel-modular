@@ -6,6 +6,7 @@
   "engines": { "node": ">=24" },
   "scripts": {
     "start": "node server.js",
+    "oficio:db": "node scripts/oficio-db.js",
     "test": "node --test"
   }
 }
