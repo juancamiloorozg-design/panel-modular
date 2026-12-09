@@ -6,16 +6,19 @@
   <meta name="description" content="Panel administrativo configurable para negocios.">
   <title>Oficio</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%231c5746'/%3E%3Cpath d='M11 29V11h18v7H18v11z' fill='%23ecf3db'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./styles.css?v=website-1">
-  <script type="module" src="./app.js?v=website-1"></script>
+  <link rel="stylesheet" href="./styles.css?v=customization-2">
+  <script type="module" src="./app.js?v=customization-2"></script>
 </head>
 <body>
   <div class="shell">
     <aside>
       <a class="brand" href="#inicio"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand-copy"><span>Oficio</span><small>Panel administrativo configurable para negocios.</small></span></a>
       <div class="workspace">
-        <label for="business">Espacio de trabajo</label>
-        <select id="business"></select>
+        <strong class="workspace-name" id="business-name" hidden></strong>
+        <div class="business-picker" id="business-picker" hidden>
+          <label for="business">Cambiar negocio</label>
+          <select id="business"></select>
+        </div>
         <div class="workspace-actions">
           <button id="create-business" type="button" hidden>＋ Crear negocio</button>
           <button id="download-business" type="button" hidden>Exportar datos</button>
@@ -26,7 +29,7 @@
     </aside>
     <div class="content">
       <header class="topbar">
-        <div class="breadcrumb"><span id="breadcrumb-business">Espacio de trabajo</span><span aria-hidden="true">/</span><strong id="breadcrumb-section"></strong></div>
+        <div class="breadcrumb"><span id="breadcrumb-business">Oficio</span><span aria-hidden="true">/</span><strong id="breadcrumb-section"></strong></div>
         <span class="avatar" id="avatar" aria-hidden="true">PM</span>
       </header>
       <main id="main"><p>Cargando el panel…</p></main>
