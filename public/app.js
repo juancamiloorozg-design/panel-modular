@@ -1,4 +1,4 @@
-import { seed, moduleKeys, moduleLabels, access, catalogFields, recordFields, newBusiness, validateBusiness, websiteDefaults, publicWebsite, validateWebsite } from './model.js?v=website-1';
+import { seed, moduleKeys, moduleLabels, access, businessSettings, catalogFields, recordFields, newBusiness, validateBusiness, validLogo, websiteDefaults, publicWebsite, validateWebsite, templateOptions } from './model.js?v=customization-2';
 
 const $ = selector => document.querySelector(selector);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, character =>
@@ -6,7 +6,18 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, character =>
 const money = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
 const storageKey = 'panel-modular-v1';
 const symbols = { home: '▦', catalog: '▤', offers: '◇', branches: '⌖', settings: '⚙', website: '↗' };
-const demo = document.querySelector('meta[name="panel-server"]') === null;
+const serverMode = document.querySelector('meta[name="panel-server"]')?.content;
+const demo = serverMode === undefined;
+const hosted = serverMode === 'hosted';
+const authLink = hosted ? new URLSearchParams(location.hash.slice(1)) : new URLSearchParams();
+const recoveryCode = hosted ? new URLSearchParams(location.search).get('code') : null;
+const expiredRecovery = !!(hosted && authLink.get('type') === 'recovery' && !authLink.get('token') && !recoveryCode);
+let emailToken = recoveryCode ?? authLink.get('token');
+let authMode = recoveryCode ? 'reset' : emailToken ? (authLink.get('type') === 'recovery' ? 'reset' : 'confirm') :
+  expiredRecovery ? 'recover' : 'login';
+if (hosted && (emailToken || authLink.has('access_token') || authLink.has('error'))) {
+  history.replaceState(null, '', location.pathname);
+}
 const api = async (path, opts = {}) => {
   const response = await fetch('./api/' + path, {
     ...opts, headers: { 'Content-Type': 'application/json' },
@@ -37,6 +48,33 @@ const notice = message => {
 const displayValue = (key, value) => ({ catalog: money.format(value), offers: value + ' %', branches: esc(value) })[key];
 const pageTitle = (name, description, controls = '') =>
   '<div class="page-title"><div><h1>' + esc(name) + '</h1><p>' + esc(description) + '</p></div>' + controls + '</div>';
+const recordAction = { catalog: 'Añadir al catálogo', offers: 'Añadir promoción', branches: 'Añadir sede' };
+const newRecordButton = key => '<button class="primary" type="button" data-edit="">' + recordAction[key] + '</button>';
+const defaultSummary = 'Gestiona el catálogo y la operación de tu negocio.';
+
+function setupGuide(business, labels, keys, active) {
+  const canConfigure = access(role, 'settings');
+  const firstModule = keys.find(key => access(role, key));
+  if (!keys.length) return '';
+  const steps = [];
+  if (firstModule) steps.push({
+    title: 'Añade contenido', detail: 'Guarda un registro activo en ' + labels[firstModule] + ' para empezar.',
+    href: '#' + firstModule, action: recordAction[firstModule], done: active > 0,
+  });
+  if (canConfigure) steps.push({
+    title: 'Prepara tu catálogo web', detail: 'Elige qué verá el cliente y revisa la vista previa.',
+    href: '#website', action: 'Configurar catálogo web', done: Boolean(business.website),
+  });
+  if (canConfigure && !demo) steps.push({
+    title: 'Publica cuando esté listo', detail: 'Obtén el enlace que podrá leer la página del cliente.',
+    href: '#website', action: 'Ir a publicación', done: Boolean(business.website?.key),
+  });
+  if (!steps.some(step => !step.done)) return '';
+  return '<section class="card setup-guide" aria-labelledby="setup-title"><h2 id="setup-title">Empieza con Oficio</h2><ul>' +
+    steps.map(step => '<li><div><strong>' + step.title + '</strong><p>' + esc(step.detail) + '</p></div>' +
+      (step.done ? '<span class="setup-done">Completado</span>' : '<a class="text-action" href="' + step.href + '">' + step.action + ' <span aria-hidden="true">→</span></a>') +
+      '</li>').join('') + '</ul></section>';
+}
 
 function restore() {
   try {
@@ -96,11 +134,12 @@ function summary(business, labels) {
   const active = stats.reduce((sum, item) => sum + item.active, 0);
   const percent = total ? Math.round(active * 100 / total) : 0;
   const hero = '<section class="hero"><div class="hero-copy">' +
-    '<div class="hero-context">' +
-    (business.logo ? '<img class="hero-logo" src="' + esc(business.logo) + '" alt="" referrerpolicy="no-referrer">' : '') +
-    '<span>' + esc(business.industry || 'Espacio de trabajo') + '</span></div>' +
-    '<h1>' + esc(business.name) + '</h1><p>Gestiona el catálogo y la operación de tu negocio.</p>' +
-    (business.modules.catalog ? '<a class="hero-link" href="#catalog">Abrir catálogo <span aria-hidden="true">↗</span></a>' :
+    '<div class="hero-identity">' +
+    (business.logo ? '<img class="hero-logo" data-business-logo hidden src="' + esc(business.logo) + '" alt="" referrerpolicy="no-referrer">' : '') +
+    '<span class="hero-logo hero-logo-fallback" aria-hidden="true">' + esc(initials(business.name)) + '</span>' +
+    '<div>' + (business.industry ? '<p class="hero-industry">' + esc(business.industry) + '</p>' : '') +
+    '<h1>' + esc(business.name) + '</h1></div></div><p class="hero-description">' + esc(business.summaryText || defaultSummary) + '</p>' +
+    (business.modules.catalog ? '<a class="hero-link" href="#catalog">Ver ' + esc(labels.catalog) + ' <span aria-hidden="true">↗</span></a>' :
       access(role, 'settings') ? '<a class="hero-link" href="#settings">Configurar negocio <span aria-hidden="true">↗</span></a>' : '') +
     '</div>' + (total ? '<div class="hero-chart"><div class="ring" style="--progress:' + percent + '%"><strong>' +
       percent + '%</strong></div><div><strong>Registros activos</strong><small>' +
@@ -115,31 +154,37 @@ function summary(business, labels) {
     esc(labels.catalog) + '</h2><p>Vista previa del catálogo</p></div><a class="text-action" href="#catalog">Ver todos <span aria-hidden="true">→</span></a></div>' +
     (business.catalog.length ? rowTable(business, 'catalog', business.catalog.slice(0, 5), false) : '<p class="empty">El catálogo está vacío.</p>') +
     '</section>' : '';
-  const branches = business.modules.branches ? '<section class="card branches-card"><div class="card-header"><div><h2>Sedes</h2><p>Ubicaciones del negocio</p></div>' +
+  const branches = business.modules.branches ? '<section class="card branches-card"><div class="card-header"><div><h2>' + esc(labels.branches) + '</h2><p>Ubicaciones del negocio</p></div>' +
     '<a class="text-action" href="#branches">Ver todas <span aria-hidden="true">→</span></a></div>' +
     (business.branches.length ? '<ul class="branch-list">' + business.branches.slice(0, 4).map(item =>
       '<li><span class="branch-icon" aria-hidden="true">⌖</span><div><strong>' + esc(item.name) +
       '</strong><small>' + esc(item.detail || 'Dirección pendiente') + '</small></div>' + status(item) + '</li>'
     ).join('') + '</ul>' : '<p class="empty">Todavía no hay sedes registradas.</p>') + '</section>' : '';
-  return hero + metrics + '<div class="overview-grid' + (catalog && branches ? ' with-sides' : '') + '">' + catalog + branches + '</div>' +
-    (keys.length === 0 ? '<p class="empty">' + (access(role, 'settings') ?
-      'Activa módulos desde Configuración para empezar.' : 'Este espacio todavía no tiene módulos activos.') + '</p>' : '');
+  return hero + setupGuide(business, labels, keys, active) + metrics + '<div class="overview-grid' + (catalog && branches ? ' with-sides' : '') + '">' + catalog + branches + '</div>' +
+    (keys.length === 0 ? '<section class="card collection-empty first-module"><h2>Elige qué quieres gestionar</h2>' + (access(role, 'settings') ?
+      '<p>Activa los módulos que necesite tu negocio. Puedes cambiar el nombre del catálogo y agregar campos propios.</p>' +
+      '<a class="primary" href="#settings">Elegir módulos</a>' : '<p>Este negocio aún no tiene módulos activos.</p>') + '</section>' : '');
 }
 
 function collection(business, key, label) {
   const editable = access(role, key);
+  if (!business[key].length) {
+    return pageTitle(label, 'Gestiona los registros de ' + business.name + '.') +
+      '<section class="card collection-empty"><h2>' + (key === 'catalog' ? 'Tu catálogo está vacío' : 'Todavía no hay ' + label.toLocaleLowerCase('es')) + '</h2>' +
+      (editable ? '<p>Los registros activos podrán mostrarse en el catálogo web cuando habilites este módulo en la publicación.</p>' + newRecordButton(key) : '') + '</section>';
+  }
   const entries = business[key].filter(item => {
     const matched = [item.name, item.detail, ...(key === 'catalog' ? visibleFields(business).map(([, field]) => item[field]) : [])].join(' ').toLocaleLowerCase('es').includes(query.toLocaleLowerCase('es'));
     return matched && (filter === 'all' || item.active === (filter === 'active'));
   });
   return pageTitle(label, 'Consulta y organiza los registros de ' + business.name + '.',
-    editable ? '<button class="primary" data-edit="">＋ Nuevo registro</button>' : '') +
+    editable ? newRecordButton(key) : '') +
     '<section class="card"><div class="toolbar"><input id="search" type="search" placeholder="Buscar por nombre o descripción" aria-label="Buscar registros" value="' + esc(query) +
     '"><select id="filter" aria-label="Filtrar por estado">' +
     [['all', 'Todos los estados'], ['active', 'Activos'], ['inactive', 'Inactivos']].map(([value, text]) =>
       '<option value="' + value + '"' + (filter === value ? ' selected' : '') + '>' + text + '</option>').join('') +
     '</select></div><div id="results">' +
-    (entries.length ? rowTable(business, key, entries, editable) : '<p class="empty">No hay registros para mostrar.</p>') +
+    (entries.length ? rowTable(business, key, entries, editable) : '<p class="empty">Ningún registro coincide con la búsqueda y el estado seleccionados.</p>') +
     '</div></section>';
 }
 
@@ -147,22 +192,67 @@ function input(label, name, value, attrs = '') {
   return '<label class="field">' + esc(label) + '<input name="' + name + '" value="' + esc(value) + '" ' + attrs + '></label>';
 }
 
+const brandColors = [['#1c5746', 'Verde'], ['#32516e', 'Azul'], ['#59428d', 'Violeta'], ['#942c43', 'Granate'], ['#84522d', 'Cobre'], ['#343b46', 'Grafito']];
+
 function settings(business) {
-  return pageTitle('Configuración', 'Personaliza este espacio de trabajo.') +
-    '<form id="settings-form"><section class="card settings-card"><h2>Identidad y contacto</h2><div class="fields">' +
+  const labels = moduleLabels(business);
+  return pageTitle('Configuración', 'Personaliza el panel de tu negocio.') +
+    '<form id="settings-form" class="customization"><div><section class="card settings-card"><h2>Identidad y contacto</h2><div class="fields">' +
       input('Nombre del negocio', 'name', business.name, 'required maxlength="90"') +
       input('Tipo de negocio', 'industry', business.industry, 'maxlength="90"') +
       input('Correo', 'email', business.email, 'type="email" maxlength="90"') +
       input('WhatsApp o teléfono', 'phone', business.phone, 'type="tel" maxlength="90"') +
       input('URL HTTPS del logo', 'logo', business.logo, 'type="url" maxlength="500" pattern="https://.+"') +
-      input('Color de marca', 'color', business.color, 'type="color"') +
-    '</div></section><section class="card settings-card"><h2>Módulos y catálogo</h2><div class="fields">' +
-      input('Nombre del catálogo en el menú', 'catalogLabel', business.catalogLabel, 'required maxlength="90"') +
+      input('Descripción en el resumen', 'summaryText', business.summaryText, 'maxlength="160" placeholder="Una frase sobre tu negocio"') +
+    '</div><p class="field-help" id="logo-help" role="status">Usa el enlace directo a una imagen PNG, JPG o WebP para el logo.</p>' +
+    '<div class="brand-colors"><div role="group" aria-label="Colores de marca">' + brandColors.map(([hex, name]) =>
+      '<button type="button" class="color-swatch" data-brand-color="' + hex + '" aria-label="' + name + '" title="' + name + '" style="--swatch:' + hex + '"></button>').join('') +
+    '</div>' + input('Color personalizado', 'color', business.color, 'type="color"') + '</div></section>' +
+    '<section class="card settings-card"><h2>Módulos del menú</h2><div class="module-settings">' + [
+      ['catalog', 'catalogLabel', 'Catálogo', 'Nombre del catálogo', 'required maxlength="90"'],
+      ['offers', 'offersLabel', 'Promociones', 'Nombre de promociones', 'maxlength="90"'],
+      ['branches', 'branchesLabel', 'Sedes', 'Nombre de sedes', 'maxlength="90"'],
+    ].map(([key, name, label, caption, attrs]) => '<div class="module-setting"><label class="module-toggle"><input type="checkbox" name="' + key + '"' +
+      (business.modules[key] ? ' checked' : '') + '> ' + label + '</label>' + input(caption + ' en el menú', name, labels[key], attrs) + '</div>').join('') +
+    '</div></section><section class="card settings-card"><h2>Campos del catálogo</h2><p class="field-help">Agrega detalles como duración, material o unidad de venta.</p><div class="fields">' +
       catalogFields.map((key, index) => input('Campo personalizado ' + (index + 1), key, business[key], 'maxlength="90"')).join('') +
-    '</div><div class="checks">' + moduleKeys.map(key =>
-      '<label><input type="checkbox" name="' + key + '"' + (business.modules[key] ? ' checked' : '') + '> ' +
-      { catalog: 'Catálogo', offers: 'Promociones', branches: 'Sedes' }[key] + '</label>').join('') +
-    '</div></section><button class="primary">Guardar cambios</button></form>';
+    '</div></section><button class="primary">Guardar cambios</button></div>' +
+    '<section class="card settings-card customization-preview"><h2>Vista previa del panel</h2><div class="preview-brand"><div class="hero-identity">' +
+    '<img data-business-logo hidden alt="" referrerpolicy="no-referrer"><span class="hero-logo-fallback" aria-hidden="true"></span>' +
+    '<div><small id="preview-industry" class="hero-industry"></small><strong id="preview-business-name"></strong></div></div>' +
+    '<p id="preview-description" class="hero-description"></p></div>' +
+    '<ul class="preview-menu" id="preview-menu" aria-label="Menú de ejemplo"></ul></section></form>';
+}
+
+function updateSettingsPreview(form, refreshLogo = false) {
+  const values = Object.fromEntries(new FormData(form));
+  const preview = form.querySelector('.customization-preview');
+  preview.style.setProperty('--accent', values.color);
+  const name = values.name.trim() || 'Tu negocio';
+  $('#preview-business-name').textContent = name;
+  $('#preview-industry').textContent = values.industry.trim();
+  $('#preview-description').textContent = values.summaryText.trim() || defaultSummary;
+  preview.querySelector('.hero-logo-fallback').textContent = initials(name);
+  for (const swatch of form.querySelectorAll('[data-brand-color]')) {
+    swatch.setAttribute('aria-pressed', String(swatch.dataset.brandColor === values.color));
+  }
+  if (refreshLogo) {
+    const logo = preview.querySelector('[data-business-logo]');
+    const source = values.logo.trim();
+    logo.hidden = true;
+    logo.nextElementSibling.hidden = false;
+    const logoHelp = $('#logo-help');
+    logoHelp.textContent = 'Usa el enlace directo a una imagen PNG, JPG o WebP para el logo.';
+    if (!validLogo(source)) logo.removeAttribute('src');
+    else if (logo.getAttribute('src') !== source) logo.setAttribute('src', source);
+    else if (logo.complete && logo.naturalWidth > 0) {
+      logo.hidden = false;
+      logo.nextElementSibling.hidden = true;
+    } else if (logo.complete) logoHelp.textContent = 'No se pudo cargar el logo. Revisa que el enlace abra directamente una imagen.';
+  }
+  const labels = moduleLabels(Object.fromEntries(['catalogLabel', 'offersLabel', 'branchesLabel'].map(key => [key, values[key].trim()])));
+  $('#preview-menu').innerHTML = ['Resumen', ...moduleKeys.filter(key => values[key]).map(key => labels[key]), 'Configuración', 'Conectar sitio web']
+    .map(label => '<li>' + esc(label) + '</li>').join('');
 }
 
 function websitePreview(site) {
@@ -174,22 +264,24 @@ function websitePreview(site) {
         '</article>').join('') : '<p>Sin registros activos.</p>') + '</div></section>';
   }
   return '<div class="web-sample ' + (site.layout === 'list' ? 'web-list' : 'web-cards') + '">' +
-    '<div class="web-sample-title">' + (site.logo ? '<img src="' + esc(site.logo) + '" alt="" referrerpolicy="no-referrer">' : '') +
+    '<div class="web-sample-title">' + (site.logo ? '<img data-business-logo hidden src="' + esc(site.logo) + '" alt="" referrerpolicy="no-referrer">' : '') +
     '<div><h2>' + esc(site.headline) + '</h2>' + (site.intro ? '<p>' + esc(site.intro) + '</p>' : '') + '</div></div>' +
     (site.catalog ? cards(site.catalog.title, site.catalog.items, item =>
       [item.category, money.format(item.price), ...item.fields.map(field => field.label + ': ' + field.value)]) : '') +
-    cards('Promociones', site.offers, item => [item.description, item.discount + ' % de descuento']) +
-    cards('Sedes', site.branches, item => [item.address, item.hours]) + '</div>';
+    cards(site.labels.offers, site.offers, item => [item.description, item.discount + ' % de descuento']) +
+    cards(site.labels.branches, site.branches, item => [item.address, item.hours]) + '</div>';
 }
 
 function websiteSettings(business) {
   const settings = { ...websiteDefaults, ...business.website };
+  const labels = moduleLabels(business);
   const publication = settings.key ? location.origin + '/api/public/website/' + encodeURIComponent(settings.key) : '';
+  const embed = publication && hosted ? '<script src="' + location.origin + '/embed.js" data-catalogo="' + settings.key + '"></script>' : '';
   const toggles = [
-    ['catalog', 'Catálogo activo'], ['offers', 'Promociones activas'],
-    ['branches', 'Sedes activas, con dirección y horario'], ['customFields', 'Campos personalizados del catálogo'],
+    ['catalog', labels.catalog], ['offers', labels.offers], ['branches', labels.branches],
+    ['customFields', 'Campos personalizados del catálogo'],
   ];
-  return pageTitle('Conectar sitio web', 'Prepara el contenido que verá el cliente en su página.') +
+  return pageTitle('Conectar sitio web', 'Revisa tu catálogo y comparte el enlace con quien administra tu página.') +
     '<form id="website-form"><section class="card settings-card"><h2>Contenido y presentación</h2>' +
     '<div class="fields">' + input('Título público', 'headline', settings.headline, 'maxlength="90" placeholder="Nombre del negocio"') +
     input('Descripción pública', 'intro', settings.intro, 'maxlength="280"') +
@@ -199,17 +291,22 @@ function websiteSettings(business) {
     '<p>El logo y el color se toman de <a class="text-action" href="#settings">Configuración</a>.</p><div class="checks">' +
     toggles.map(([key, label]) => '<label><input type="checkbox" name="' + key + '"' +
       (settings[key] ? ' checked' : '') + '> ' + esc(label) + '</label>').join('') + '</div>' +
-    (demo ? '' : '<div class="checks"><label><input type="checkbox" name="publish"' + (publication ? ' checked' : '') +
-      '> Publicar catálogo en una URL accesible desde cualquier sitio</label></div>') +
-    '<div class="website-actions"><button class="primary">Guardar apariencia</button></div></section></form>' +
-    '<section class="card settings-card"><h2>Conexión con la página del cliente</h2>' +
-    (demo ? '<p>Descarga el catálogo público en JSON e intégralo como archivo en la web del cliente. Cada descarga refleja los datos guardados en este navegador.</p>' :
-      publication ? '<p>La web del cliente puede leer esta URL. El contenido se actualiza al guardar cambios en Oficio.</p>' +
-        '<pre class="integration-code"><code>' + esc(publication) + '</code></pre><p>Desactiva la publicación para revocar esta URL.</p>' :
-        '<p>Activa la publicación y guarda para obtener una URL de lectura. Los datos públicos se pueden consultar sin iniciar sesión.</p>') +
-    '<button class="subtle" type="button" id="download-website">Descargar catálogo público (JSON)</button></section>' +
-    '<section class="card settings-card"><h2 class="preview-label">Vista previa del sitio</h2>' +
-    '<div id="website-preview">' + websitePreview(publicWebsite(business, settings)) + '</div></section>';
+    (demo ? '' : '<div class="website-publish"><label><input type="checkbox" name="publish"' + (publication ? ' checked' : '') +
+      '> Publicar catálogo web</label><p>Cualquier persona con el enlace podrá ver los registros activos que selecciones.</p></div>') +
+    '<div class="website-actions"><button class="primary">Guardar cambios del sitio</button></div></section></form>' +
+    '<section class="card settings-card website-block"><h2 class="preview-label">Vista previa del sitio</h2>' +
+    '<div id="website-preview">' + websitePreview(publicWebsite(business, settings)) + '</div></section>' +
+    '<section class="card settings-card website-block"><div class="integration-heading"><h2>Conexión con la web</h2>' +
+    '<span class="pill ' + (publication ? 'active">Publicado' : demo ? 'inactive">Demostración' : 'inactive">Sin publicar') + '</span></div>' +
+    (demo ? '<p>Puedes descargar un archivo JSON con los cambios guardados en este navegador.</p>' :
+      publication ? '<p>Copia el enlace para conectarlo con la web. Una vez conectado, los datos se actualizan al guardar en Oficio.</p>' +
+        '<pre class="integration-code"><code id="publication-url">' + esc(publication) + '</code></pre>' +
+        '<button class="primary" type="button" data-copy-website="publication-url">Copiar enlace</button>' +
+        (embed ? '<details class="embed-details"><summary>Código para insertar en una página HTML</summary><pre class="integration-code"><code id="publication-embed">' + esc(embed) + '</code></pre>' +
+          '<button class="subtle" type="button" data-copy-website="publication-embed">Copiar código</button></details>' : '') +
+        '<p>Para revocar el enlace, desmarca «Publicar catálogo web» y guarda los cambios.</p>' :
+        '<p>Marca «Publicar catálogo web» y guarda los cambios para generar el enlace.</p>') +
+    '<button class="subtle" type="button" id="download-website">Descargar catálogo (JSON)</button></section>';
 }
 
 function websiteForm(values) {
@@ -229,6 +326,24 @@ function downloadJson(data, name) {
 }
 
 function render() {
+  if (!role && hosted) {
+    $('.shell').classList.add('signed-out');
+    const reset = authMode === 'reset';
+    const confirm = authMode === 'confirm';
+    const recovery = authMode === 'recover';
+    const headings = { login: 'Ingresar a Oficio', signup: 'Crear cuenta', recover: 'Recuperar contraseña',
+      confirm: 'Confirmar correo', reset: 'Cambiar contraseña' };
+    const passwords = !confirm && !recovery ?
+      '<label class="field">Contraseña<input name="password" type="password" required minlength="12" maxlength="72" autocomplete="' +
+      (authMode === 'login' ? 'current-password' : 'new-password') + '"></label>' : '';
+    main.innerHTML = '<form id="login" class="card settings-card"><h1>' + headings[authMode] + '</h1>' +
+      (!confirm && !reset ? input('Correo', 'email', '', 'type="email" required maxlength="254" autocomplete="email"') : '') +
+      passwords + '<button class="primary">' + headings[authMode] + '</button></form>' +
+      '<div class="auth-actions"><button class="subtle" data-auth="login">Ingresar</button>' +
+      '<button class="subtle" data-auth="signup">Crear cuenta</button>' +
+      '<button class="subtle" data-auth="recover">Recuperar contraseña</button></div>';
+    return;
+  }
   if (!role) {
     $('.shell').classList.add('signed-out');
     main.innerHTML = '<form id="login" class="card settings-card"><h1>Ingresar al panel</h1>' +
@@ -239,12 +354,32 @@ function render() {
   }
   $('.shell').classList.remove('signed-out');
   const business = current();
+  const multipleBusinesses = businesses.length > 1;
+  $('#business-picker').hidden = !multipleBusinesses;
+  $('#business-name').hidden = !business || multipleBusinesses;
+  $('#business-name').textContent = business?.name ?? '';
+  if (hosted && !business) {
+    $('#business').innerHTML = '';
+    $('#nav').innerHTML = '';
+    $('#create-business').hidden = false;
+    $('#download-business').hidden = true;
+    $('#logout').hidden = false;
+    $('#mode').textContent = 'Cuenta de Oficio';
+    $('#breadcrumb-business').textContent = 'Oficio';
+    $('#breadcrumb-section').textContent = 'Nuevo negocio';
+    $('#avatar').textContent = 'O';
+    main.innerHTML = pageTitle('Configura tu negocio', 'Crea tu espacio para guardar tus datos y conectar tu catálogo.') +
+      '<section class="card collection-empty"><h2>Crea tu negocio</h2><p>Empieza desde cero o elige una plantilla que puedas adaptar a tu actividad.</p>' +
+      '<button class="primary" type="button" data-create-business>Crear negocio</button></section>';
+    return;
+  }
+  if (hosted) role = business.accessRole;
   const labels = { home: 'Resumen', ...moduleLabels(business), settings: 'Configuración', website: 'Conectar sitio web' };
   const allowed = ['home', ...moduleKeys.filter(key => business.modules[key]), ...(access(role, 'settings') ? ['settings', 'website'] : [])];
   if (!allowed.includes(section)) section = 'home';
   document.documentElement.style.setProperty('--accent', business.color);
-  $('#business').innerHTML = businesses.map(item =>
-    '<option value="' + esc(item.id) + '"' + (business.id === item.id ? ' selected' : '') + '>' + esc(item.name) + '</option>').join('');
+  $('#business').innerHTML = multipleBusinesses ? businesses.map(item =>
+    '<option value="' + esc(item.id) + '"' + (business.id === item.id ? ' selected' : '') + '>' + esc(item.name) + '</option>').join('') : '';
   $('#nav').innerHTML = allowed.map(key => {
     const hash = key === 'home' ? 'inicio' : key;
     return '<a href="#' + hash + '"' + (key === section ? ' aria-current="page"' : '') + '><span aria-hidden="true">' +
@@ -255,19 +390,20 @@ function render() {
   $('#avatar').textContent = initials(business.name);
   $('#mode').textContent = demo ? 'Modo demostración' : role === 'admin' ? 'Administrador' : role === 'editor' ? 'Editor' : 'Solo lectura';
   $('#logout').hidden = demo;
-  $('#create-business').hidden = !demo && role !== 'admin';
+  $('#create-business').hidden = !hosted && !demo && role !== 'admin';
   $('#download-business').hidden = role !== 'admin';
   main.innerHTML = section === 'home' ? summary(business, labels) : section === 'settings' ? settings(business) :
     section === 'website' ? websiteSettings(business) : collection(business, section, labels[section]);
+  if (section === 'settings') updateSettingsPreview($('#settings-form'), true);
 }
 
 function openBusinessForm() {
   editor.innerHTML = '<form id="entry-form"><div class="dialog-header"><h2>Crear negocio</h2>' +
     '<button type="button" class="subtle" data-close aria-label="Cerrar">✕</button></div>' +
     input('Nombre del negocio', 'name', '', 'required maxlength="90" autofocus') +
-    '<label class="field">Plantilla<select name="template"><option value="tienda">Tienda</option>' +
-    '<option value="servicios">Servicios</option><option value="taller">Taller mecánico</option>' +
-    '<option value="blanco">Espacio en blanco</option></select></label>' +
+    '<fieldset class="template-options"><legend>¿Cómo quieres empezar?</legend>' + templateOptions.map((option, index) =>
+      '<label><input type="radio" name="template" value="' + option.value + '"' + (index === 0 ? ' checked' : '') + '>' +
+      '<span><strong>' + option.label + '</strong><small>' + option.detail + '</small></span></label>').join('') + '</fieldset>' +
     '<div id="dialog-notice" role="status"></div><div class="dialog-actions"><button class="primary">Crear negocio</button></div></form>';
   editor.dataset.mode = 'business';
   editor.showModal();
@@ -283,9 +419,10 @@ async function createBusiness(form) {
       await api('business', { method: 'POST', body: JSON.stringify({ name, template }) });
     businesses = [...businesses, business];
     activeId = business.id;
+    if (hosted) role = business.accessRole;
     const persisted = !demo || saveDemo(businesses);
     editor.close();
-    location.hash = 'settings';
+    location.hash = 'inicio';
     navigate();
     notice(persisted ? 'Negocio creado. Ya puedes personalizarlo.' : 'Negocio creado para esta visita.');
   });
@@ -378,6 +515,11 @@ $('#business').addEventListener('change', event => {
 });
 
 main.addEventListener('input', event => {
+  const settingsForm = event.target.closest('#settings-form');
+  if (settingsForm) {
+    updateSettingsPreview(settingsForm);
+    return;
+  }
   const webForm = event.target.closest('#website-form');
   if (webForm) {
     $('#website-preview').innerHTML = websitePreview(publicWebsite(current(), websiteForm(new FormData(webForm))));
@@ -391,7 +533,50 @@ main.addEventListener('input', event => {
   $('#results').replaceChildren(...template.content.querySelector('#results').childNodes);
 });
 
-main.addEventListener('click', event => {
+main.addEventListener('change', event => {
+  if (event.target.matches('#settings-form input[name="logo"]')) updateSettingsPreview($('#settings-form'), true);
+});
+
+main.addEventListener('load', event => {
+  const logo = event.target;
+  if (!logo.matches?.('[data-business-logo]')) return;
+  logo.hidden = false;
+  if (logo.nextElementSibling?.matches('.hero-logo-fallback')) logo.nextElementSibling.hidden = true;
+}, true);
+
+main.addEventListener('error', event => {
+  if (event.target.matches?.('.preview-brand [data-business-logo]')) {
+    $('#logo-help').textContent = 'No se pudo cargar el logo. Revisa que el enlace abra directamente una imagen.';
+  }
+}, true);
+
+main.addEventListener('click', async event => {
+  const color = event.target.closest('[data-brand-color]');
+  if (color) {
+    const form = color.form;
+    form.elements.color.value = color.dataset.brandColor;
+    updateSettingsPreview(form);
+    return;
+  }
+  if (event.target.closest('[data-create-business]') && hosted && role && !current()) {
+    openBusinessForm();
+    return;
+  }
+  const copyButton = event.target.closest('[data-copy-website]');
+  if (copyButton && access(role, 'website')) {
+    try {
+      await navigator.clipboard.writeText(document.getElementById(copyButton.dataset.copyWebsite).textContent);
+      notice('Copiado al portapapeles.');
+    } catch { notice('Selecciona el texto y cópialo manualmente.'); }
+    return;
+  }
+  const authButton = event.target.closest('[data-auth]');
+  if (authButton && hosted) {
+    authMode = authButton.dataset.auth;
+    emailToken = null;
+    render();
+    return;
+  }
   if (event.target.closest('#download-website') && role === 'admin') {
     const business = current();
     downloadJson(publicWebsite(business, { ...websiteDefaults, ...business.website }), 'catalogo-publico');
@@ -406,9 +591,18 @@ main.addEventListener('submit', event => {
   const form = event.target;
   saveForm(form, async values => {
     if (form.id === 'login') {
-      const session = await api('login', { method: 'POST', body: JSON.stringify(Object.fromEntries(values)) });
+      const credentials = Object.fromEntries(values);
+      if (hosted && authMode !== 'login') {
+        const result = await api(authMode, { method: 'POST', body: JSON.stringify({ ...credentials, token: emailToken, pkce: !!recoveryCode && authMode === 'reset' }) });
+        authMode = 'login';
+        emailToken = null;
+        render();
+        notice(result.message);
+        return;
+      }
+      const session = await api('login', { method: 'POST', body: JSON.stringify(credentials) });
       ({ businesses, role } = session);
-      if (!businesses.some(item => item.id === activeId)) activeId = businesses[0].id;
+      if (!businesses.some(item => item.id === activeId)) activeId = businesses[0]?.id;
       navigate();
       return;
     }
@@ -418,10 +612,10 @@ main.addEventListener('submit', event => {
       if (!validateWebsite(website)) throw new Error('Revisa los datos de la página.');
       const persisted = await save({ ...business, website: { ...website, publish: values.has('publish') } }, 'website', business.version);
       render();
-      notice(persisted ? 'Apariencia guardada.' : 'Cambio aplicado durante esta visita.');
+      notice(persisted ? 'Cambios del sitio guardados.' : 'Cambio aplicado durante esta visita.');
       return;
     }
-    const config = Object.fromEntries(['name', 'industry', 'email', 'phone', 'logo', 'color', 'catalogLabel', ...catalogFields]
+    const config = Object.fromEntries(businessSettings
       .map(key => [key, String(values.get(key)).trim()]));
     if (!config.name || !config.catalogLabel) throw new Error('Completa el nombre del negocio y del catálogo.');
     config.modules = Object.fromEntries(moduleKeys.map(key => [key, values.has(key)]));
@@ -457,7 +651,7 @@ if (demo) restore();
 else {
   try {
     const session = await api('session');
-    ({ businesses, role } = session);
+    if (!emailToken && !expiredRecovery) ({ businesses, role } = session);
   } catch (error) { notice(error.message); }
 }
 navigate();
