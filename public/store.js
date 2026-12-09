@@ -1,4 +1,4 @@
-import { newBusiness, seed, validateBusiness } from './model.js?v=customization-2';
+import { businessDraftIssues, businessShareText, newBusiness, seed, validateBusiness } from './model.js?v=mobile-1';
 
 const storageKey = 'panel-modular-v1';
 const guest = { role: '', businesses: [] };
@@ -131,6 +131,9 @@ export function createStore(mode) {
   }
 
   async function createBusiness(name, template) {
+    const [issue] = Object.values(businessDraftIssues(name, template));
+    if (issue) throw new StoreError(422, issue);
+    name = name.trim();
     if (businesses.length >= 20) throw new StoreError(409, 'Puedes tener hasta 20 espacios de trabajo.');
     const business = demo ? newBusiness(crypto.randomUUID(), name, template) :
       await withSession(() => request('business', { method: 'POST', data: { name, template } }));
@@ -168,6 +171,7 @@ export function createStore(mode) {
 
   return {
     capabilities, load, authenticate, logout, selectBusiness, createBusiness, saveBusiness, current,
+    shareText: () => role() && current() ? businessShareText(current()) : '',
     get businesses() { return businesses; },
     get role() { return role(); },
     get subscription() { return subscription(); },
