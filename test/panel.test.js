@@ -6,7 +6,27 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { createPanel } from '../server.js';
 import { DatabaseSync } from 'node:sqlite';
-import { newBusiness } from '../public/model.js';
+import { businessDraftIssues, businessShareText, newBusiness } from '../public/model.js';
+
+test('valida el alta y compone un resumen que solo incluye el catálogo activo y el contacto del negocio', () => {
+  assert.deepEqual(businessDraftIssues('   ', 'constructor'), {
+    name: 'Escribe un nombre para tu negocio.',
+    template: 'Elige una plantilla o selecciona «Empezar desde cero».',
+  });
+  assert.deepEqual(businessDraftIssues(' Estudio Norte ', 'servicios'), {});
+  const business = newBusiness('estudio', 'Estudio Norte', 'servicios');
+  business.catalog = [{ name: 'Diseño\n de marca', active: true }, { name: 'Servicio interno', active: false }];
+  business.phone = '+57 300 123 4567';
+  business.email = 'hola@estudio.example';
+  business.siteUrl = 'https://estudio.example';
+  business.website = { key: 'clave-que-no-se-comparte' };
+  assert.equal(businessShareText(business), [
+    'Estudio Norte', '', 'Servicios', '• Diseño de marca', '', 'Teléfono / WhatsApp: +57 300 123 4567',
+    'Correo: hola@estudio.example', 'Sitio web: https://estudio.example',
+  ].join('\n'));
+  business.modules.catalog = false;
+  assert.doesNotMatch(businessShareText(business), /Diseño|clave-que-no-se-comparte/);
+});
 
 const password = 'clave-de-prueba-local';
 const accounts = [
@@ -220,14 +240,16 @@ test('protege espacios y roles, valida cambios y los persiste en SQLite', async 
     assert.equal((await update(app, barber, 'catalog', reader.cookie, { catalog: [] })).status, 403);
     assert.equal((await update(app, market, 'catalog', '', { catalog: [] })).status, 401);
     assert.equal((await update(app, market, 'settings', admin.cookie, { name: '  ' })).status, 422);
+    assert.equal((await update(app, market, 'settings', admin.cookie, { siteUrl: 'http://mercado.example' })).status, 422);
 
     const config = await update(app, market, 'settings', admin.cookie, {
-      name: 'Mercado de prueba', catalogLabel: 'Artículos', color: '#aa2299', fieldTwo: 'Material',
+      name: 'Mercado de prueba', catalogLabel: 'Artículos', color: '#aa2299', fieldTwo: 'Material', siteUrl: 'https://mercado.example',
       modules: { ...market.modules, offers: false }, catalog: [],
     });
     assert.equal(config.status, 200);
     const changed = await config.json();
     assert.equal(changed.catalog.length, market.catalog.length);
+    assert.equal(changed.siteUrl, 'https://mercado.example');
     assert.equal((await update(app, market, 'catalog', admin.cookie, { catalog: [] })).status, 409);
     assert.equal((await update(app, changed, 'offers', admin.cookie, { offers: [] })).status, 409);
     const catalog = await update(app, changed, 'catalog', editor.cookie, {

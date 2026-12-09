@@ -1,5 +1,5 @@
-import { moduleKeys, moduleLabels, access, businessSettings, catalogFields, recordFields, validLogo, websiteDefaults, publicWebsite, validateWebsite, templateOptions } from './model.js?v=customization-2';
-import { createStore, inactiveSubscription } from './store.js?v=subscription-1';
+import { moduleKeys, moduleLabels, access, businessSettings, businessDraftIssues, catalogFields, recordFields, validLogo, websiteDefaults, publicWebsite, validateWebsite, templateOptions } from './model.js?v=mobile-1';
+import { createStore, inactiveSubscription } from './store.js?v=mobile-1';
 
 const $ = selector => document.querySelector(selector);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, character =>
@@ -97,8 +97,9 @@ function summary(business, labels) {
     '<span class="hero-logo hero-logo-fallback" aria-hidden="true">' + esc(initials(business.name)) + '</span>' +
     '<div>' + (business.industry ? '<p class="hero-industry">' + esc(business.industry) + '</p>' : '') +
     '<h1>' + esc(business.name) + '</h1></div></div><p class="hero-description">' + esc(business.summaryText || defaultSummary) + '</p>' +
-    (business.modules.catalog ? '<a class="hero-link" href="#catalog">Ver ' + esc(labels.catalog) + ' <span aria-hidden="true">↗</span></a>' :
+    '<div class="hero-actions">' + (business.modules.catalog ? '<a class="hero-link" href="#catalog">Ver ' + esc(labels.catalog) + ' <span aria-hidden="true">↗</span></a>' :
       access(role, 'settings') ? '<a class="hero-link" href="#settings">Configurar negocio <span aria-hidden="true">↗</span></a>' : '') +
+    '<button type="button" class="hero-link hero-link-secondary" id="copy-business-summary">Copiar resumen para WhatsApp</button></div>' +
     '</div>' + (total ? '<div class="hero-chart"><div class="ring" style="--progress:' + percent + '%"><strong>' +
       percent + '%</strong></div><div><strong>Registros activos</strong><small>' +
       active + ' de ' + total + ' registros</small></div></div>' : '') + '</section>';
@@ -160,6 +161,7 @@ function settings(business) {
       input('Tipo de negocio', 'industry', business.industry, 'maxlength="90"') +
       input('Correo', 'email', business.email, 'type="email" maxlength="90"') +
       input('WhatsApp o teléfono', 'phone', business.phone, 'type="tel" maxlength="90"') +
+      input('Sitio web del negocio', 'siteUrl', business.siteUrl, 'type="url" maxlength="500" placeholder="https://tu-negocio.com" pattern="https://.+"') +
       input('URL HTTPS del logo', 'logo', business.logo, 'type="url" maxlength="500" pattern="https://.+"') +
       input('Descripción en el resumen', 'summaryText', business.summaryText, 'maxlength="160" placeholder="Una frase sobre tu negocio"') +
     '</div><p class="field-help" id="logo-help" role="status">Usa el enlace directo a una imagen PNG, JPG o WebP para el logo.</p>' +
@@ -374,9 +376,9 @@ function render() {
 }
 
 function openBusinessForm() {
-  editor.innerHTML = '<form id="entry-form"><div class="dialog-header"><h2>Crear negocio</h2>' +
+  editor.innerHTML = '<form id="entry-form" class="new-business-form" novalidate><div class="dialog-header"><h2>Crear negocio</h2>' +
     '<button type="button" class="subtle" data-close aria-label="Cerrar">✕</button></div>' +
-    input('Nombre del negocio', 'name', '', 'required maxlength="90" autofocus') +
+    input('Nombre del negocio', 'name', '', 'required maxlength="90" autofocus placeholder="Por ejemplo, Estudio Norte" aria-describedby="dialog-notice"') +
     '<fieldset class="template-options"><legend>¿Cómo quieres empezar?</legend>' + templateOptions.map((option, index) =>
       '<label><input type="radio" name="template" value="' + option.value + '"' + (index === 0 ? ' checked' : '') + '>' +
       '<span><strong>' + option.label + '</strong><small>' + option.detail + '</small></span></label>').join('') + '</fieldset>' +
@@ -386,16 +388,43 @@ function openBusinessForm() {
 }
 
 async function createBusiness(form) {
-  await saveForm(form, async values => {
-    const name = String(values.get('name')).trim();
-    const template = String(values.get('template'));
-    if (!name) throw new Error('Escribe el nombre del negocio.');
+  const values = new FormData(form);
+  const name = String(values.get('name') ?? '').trim();
+  const template = values.get('template');
+  const [issue] = Object.entries(businessDraftIssues(name, template));
+  if (issue) {
+    const [field, message] = issue;
+    const control = form.querySelector('[name="' + field + '"]');
+    control.setAttribute('aria-invalid', 'true');
+    control.focus();
+    notice(message, true);
+    return;
+  }
+  await saveForm(form, async () => {
     const persisted = await store.createBusiness(name, template);
     editor.close();
     location.hash = 'inicio';
     navigate();
     notice(persisted ? 'Negocio creado. Ya puedes personalizarlo.' : 'Negocio creado para esta visita.');
   });
+}
+
+async function copyBusinessSummary() {
+  const summary = store.shareText();
+  if (!summary) return;
+  try {
+    await navigator.clipboard.writeText(summary);
+    notice('Resumen copiado. Ya puedes pegarlo en WhatsApp.');
+  } catch {
+    editor.innerHTML = '<section class="share-dialog"><div class="dialog-header"><h2>Resumen para WhatsApp</h2>' +
+      '<button type="button" class="subtle" data-close aria-label="Cerrar">×</button></div>' +
+      '<label class="field">Selecciona y copia el texto<textarea rows="7" readonly autofocus></textarea></label></section>';
+    editor.dataset.mode = 'share';
+    const field = editor.querySelector('textarea');
+    field.value = summary;
+    editor.showModal();
+    field.select();
+  }
 }
 
 $('#create-business').addEventListener('click', openBusinessForm);
@@ -539,6 +568,10 @@ main.addEventListener('error', event => {
 }, true);
 
 main.addEventListener('click', async event => {
+  if (event.target.closest('#copy-business-summary')) {
+    await copyBusinessSummary();
+    return;
+  }
   const color = event.target.closest('[data-brand-color]');
   if (color) {
     const form = color.form;
@@ -615,6 +648,13 @@ editor.addEventListener('submit', event => {
   event.preventDefault();
   if (editor.dataset.mode === 'business') createBusiness(event.target);
   else updateCollection(event.target);
+});
+editor.addEventListener('input', event => {
+  if (editor.dataset.mode !== 'business') return;
+  const invalid = editor.querySelector('[aria-invalid="true"]');
+  if (invalid?.name !== event.target.name) return;
+  invalid.removeAttribute('aria-invalid');
+  $('#dialog-notice').textContent = '';
 });
 editor.addEventListener('cancel', event => {
   if (editor.querySelector('form')?.dataset.saving) event.preventDefault();

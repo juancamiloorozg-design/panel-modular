@@ -33,7 +33,7 @@ export const moduleKeys = ['catalog', 'offers', 'branches'];
 export const catalogFields = ['fieldLabel', 'fieldTwo', 'fieldThree'];
 export const recordFields = ['extra', 'extraTwo', 'extraThree'];
 export const businessSettings = [
-  'name', 'industry', 'logo', 'color', 'summaryText', 'email', 'phone', 'catalogLabel', 'offersLabel', 'branchesLabel', ...catalogFields,
+  'name', 'industry', 'logo', 'color', 'summaryText', 'email', 'phone', 'siteUrl', 'catalogLabel', 'offersLabel', 'branchesLabel', ...catalogFields,
 ];
 
 export function moduleLabels(business) {
@@ -48,12 +48,14 @@ export function access(role, section) {
   return role === 'admin' || (role === 'editor' && section !== 'settings' && section !== 'website');
 }
 
-export function validLogo(value) {
+export function validHttpsUrl(value) {
   try {
     const url = new URL(value);
     return url.protocol === 'https:' && !url.username && !url.password;
   } catch { return false; }
 }
+
+export const validLogo = validHttpsUrl;
 
 const templates = {
   tienda: ['Comercio', 'Productos', 'Unidad de venta', '#1c5746', true],
@@ -68,6 +70,14 @@ export const templateOptions = [
   { value: 'tienda', label: 'Comercio', detail: 'Catálogo de productos, promociones y sedes.' },
   { value: 'taller', label: 'Taller', detail: 'Catálogo de servicios con duración estimada y módulo de sedes.' },
 ];
+
+export function businessDraftIssues(name, template) {
+  const issues = {};
+  if (typeof name !== 'string' || !name.trim()) issues.name = 'Escribe un nombre para tu negocio.';
+  else if (name.trim().length > 90) issues.name = 'El nombre puede tener hasta 90 caracteres.';
+  if (!Object.hasOwn(templates, template)) issues.template = 'Elige una plantilla o selecciona «Empezar desde cero».';
+  return issues;
+}
 
 export function newBusiness(id, name, template) {
   if (!Object.hasOwn(templates, template)) return null;
@@ -88,6 +98,7 @@ export function validateBusiness(input, id) {
   if (!/^[a-z0-9-]{1,80}$/.test(id) || !optionalLabels.every(key => str(input[key] ?? '', 90))) return false;
   if (!str(input.summaryText ?? '', 160)) return false;
   if (input.logo && !validLogo(input.logo)) return false;
+  if (input.siteUrl !== undefined && (!str(input.siteUrl, 500) || (input.siteUrl && !validHttpsUrl(input.siteUrl)))) return false;
   return moduleKeys.every(key => typeof input.modules?.[key] === 'boolean' &&
     Array.isArray(input[key]) && input[key].length <= 500 &&
     new Set(input[key].map(item => item?.id)).size === input[key].length &&
@@ -95,6 +106,22 @@ export function validateBusiness(input, id) {
       item.name.trim() && str(item.detail, 160) && str(item.extra, 160) && typeof item.active === 'boolean' &&
       (key === 'branches' ? str(item.value, 160) :
         Number.isFinite(item.value) && item.value >= 0 && item.value <= (key === 'offers' ? 100 : 1000000000))));
+}
+
+export function businessShareText(business) {
+  const line = value => String(value ?? '').replace(/\s+/g, ' ').trim();
+  const blocks = [line(business.name)];
+  if (business.modules.catalog) {
+    const names = business.catalog.filter(item => item.active).map(item => '• ' + line(item.name));
+    if (names.length) blocks.push([line(moduleLabels(business).catalog), ...names].join('\n'));
+  }
+  const contact = [
+    business.phone && 'Teléfono / WhatsApp: ' + line(business.phone),
+    business.email && 'Correo: ' + line(business.email),
+    business.siteUrl && validHttpsUrl(business.siteUrl) && 'Sitio web: ' + line(business.siteUrl),
+  ].filter(Boolean);
+  if (contact.length) blocks.push(contact.join('\n'));
+  return blocks.join('\n\n');
 }
 
 
