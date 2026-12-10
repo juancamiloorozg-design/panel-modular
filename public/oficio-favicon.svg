@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <style>
+    @media (prefers-color-scheme: dark) {
+      .background { fill: #0F172A; stroke: #0F172A; }
+      .upper { fill: #10B981; }
+    }
+  </style>
+  <rect class="background" x="1" y="1" width="62" height="62" rx="13" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+  <g transform="translate(12 7.2) scale(.8)">
+    <path class="upper" fill="#0F172A" d="M30 6c4 0 7 1 10 2.5L31 17H18c-4.5 0-8 3.5-8 8v12L2 45C.6 42 0 39 0 35V24C0 14 8 6 18 6Z"/>
+    <path fill="#10B981" d="M47 15c2 3.5 3 7 3 11v10c0 11-8 20-20 20H19c-4 0-7-1-10-2.5l9-8.5h12c5 0 9-4 9-9V24Z"/>
+  </g>
+</svg>
