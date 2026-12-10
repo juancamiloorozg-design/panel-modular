@@ -243,13 +243,14 @@ test('protege espacios y roles, valida cambios y los persiste en SQLite', async 
     assert.equal((await update(app, market, 'settings', admin.cookie, { siteUrl: 'http://mercado.example' })).status, 422);
 
     const config = await update(app, market, 'settings', admin.cookie, {
-      name: 'Mercado de prueba', catalogLabel: 'Artículos', color: '#aa2299', fieldTwo: 'Material', siteUrl: 'https://mercado.example',
+      name: 'Mercado de prueba', catalogLabel: 'Artículos', color: '#059669', fieldTwo: 'Material', siteUrl: 'https://mercado.example',
       modules: { ...market.modules, offers: false }, catalog: [],
     });
     assert.equal(config.status, 200);
     const changed = await config.json();
     assert.equal(changed.catalog.length, market.catalog.length);
     assert.equal(changed.siteUrl, 'https://mercado.example');
+    assert.equal(changed.color, '#059669');
     assert.equal((await update(app, market, 'catalog', admin.cookie, { catalog: [] })).status, 409);
     assert.equal((await update(app, changed, 'offers', admin.cookie, { offers: [] })).status, 409);
     const catalog = await update(app, changed, 'catalog', editor.cookie, {
@@ -314,6 +315,7 @@ test('protege espacios y roles, valida cambios y los persiste en SQLite', async 
     app = await start({ accounts, database });
     const afterRestart = await login(app, 'admin');
     assert.equal(afterRestart.businesses[0].name, 'Mercado de prueba');
+    assert.equal(afterRestart.businesses[0].color, '#059669');
     assert.equal(afterRestart.businesses[0].catalog.length, 1);
     assert.equal(afterRestart.businesses[1].name, barber.name);
     assert.equal(afterRestart.businesses[2].id, workshop.id);

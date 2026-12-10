@@ -43,6 +43,8 @@ export async function createPanel({ database = 'data/panel.db', accounts = [], s
     ['/index.html', ['index.html', 'text/html']],
     ['/app.js', ['app.js', 'text/javascript']],
     ['/store.js', ['store.js', 'text/javascript']],
+    ['/catalog-csv.js', ['catalog-csv.js', 'text/javascript']],
+    ['/qr.js', ['qr.js', 'text/javascript']],
     ['/model.js', ['model.js', 'text/javascript']],
     ['/styles.css', ['styles.css', 'text/css']],
   ]);
