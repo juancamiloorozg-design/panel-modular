@@ -21,12 +21,20 @@ function serialize(record, role = 'admin') {
   return business;
 }
 
-export async function createPanel({ database = 'data/panel.db', accounts = [], secureCookie = false } = {}) {
+export async function createPanel({
+  database = 'data/panel.db', accounts = [], secureCookie = false, singleBusiness = false, mountAdmin = false, publicOrigin,
+} = {}) {
+  if (publicOrigin) {
+    const address = new URL(publicOrigin);
+    if (address.origin !== publicOrigin || address.protocol !== (secureCookie ? 'https:' : 'http:')) {
+      throw new Error('PANEL_ORIGIN debe ser el origen público, con el protocolo correspondiente a PANEL_SECURE_COOKIE.');
+    }
+  }
   let db;
   if (accounts.length || (database !== ':memory:' && existsSync(database))) {
-    db = openDatabase(database);
+    db = openDatabase(database, { seedExamples: !singleBusiness });
     try {
-      if (!db.hasUsers() && accounts.length) db.seedUsers(await prepareSeedAccounts(accounts));
+      if (!singleBusiness && !db.hasUsers() && accounts.length) db.seedUsers(await prepareSeedAccounts(accounts));
       if (!db.hasUsers()) {
         db.close();
         db = undefined;
@@ -37,7 +45,8 @@ export async function createPanel({ database = 'data/panel.db', accounts = [], s
     }
   }
   const demo = !db;
-  const auth = createAuth(db, secureCookie);
+  if (singleBusiness && demo) throw new Error('Primero inicializa la instalación con npm run oficio:instalar.');
+  const auth = createAuth(db, secureCookie, mountAdmin ? '/admin/' : '/');
   const files = new Map([
     ['/', ['index.html', 'text/html']],
     ['/index.html', ['index.html', 'text/html']],
@@ -54,6 +63,7 @@ export async function createPanel({ database = 'data/panel.db', accounts = [], s
   const assets = new Map([...files].map(([url, [name, mime]]) => {
     let body = readFileSync(new URL('./public/' + name, import.meta.url), 'utf8');
     if (mime === 'text/html' && !demo) body = body.replace('<head>', '<head><meta name="panel-server" content="true">');
+    if (mime === 'text/html' && singleBusiness) body = body.replace('<head>', '<head><meta name="panel-installation" content="single">');
     return [url, { body, mime }];
   }));
 
@@ -70,15 +80,24 @@ export async function createPanel({ database = 'data/panel.db', accounts = [], s
 
   async function handle(request, response) {
     applySecurityHeaders(response);
-    const path = new URL(request.url, 'http://localhost').pathname;
+    const url = new URL(request.url, 'http://localhost');
+    let { pathname: path } = url;
     const { method } = request;
+    const publicRoute = path.match(/^\/api\/public\/website\/([a-f0-9]{48})$/);
+    if (mountAdmin && !publicRoute) {
+      if (path === '/admin' && method === 'GET') {
+        response.writeHead(308, { Location: '/admin/' + url.search });
+        return response.end();
+      }
+      if (!path.startsWith('/admin/')) return error(response, 404, 'Ruta desconocida.');
+      path = path.slice('/admin'.length);
+    }
     if (assets.has(path) && method === 'GET') {
       const { body, mime } = assets.get(path);
       response.writeHead(200, { 'Content-Type': mime + '; charset=utf-8', 'Cache-Control': 'no-cache' });
       return response.end(body);
     }
     if (demo || !path.startsWith('/api/')) return error(response, 404, 'Ruta desconocida.');
-    const publicRoute = path.match(/^\/api\/public\/website\/([a-f0-9]{48})$/);
     if (publicRoute && method === 'GET') {
       const record = db.publishedRow(publicRoute[1]);
       if (!record) return error(response, 404, 'Publicación no disponible.');
@@ -86,7 +105,7 @@ export async function createPanel({ database = 'data/panel.db', accounts = [], s
       return send(response, 200, publicWebsite(business, business.website), { 'Access-Control-Allow-Origin': '*' });
     }
 
-    const invalidRequest = validateJsonRequest(request, secureCookie);
+    const invalidRequest = validateJsonRequest(request, secureCookie, publicOrigin);
     if (invalidRequest) return error(response, invalidRequest.status, invalidRequest.message);
     const now = Date.now();
     const { token, username, user } = auth.getSession(request, now);
@@ -111,7 +130,7 @@ export async function createPanel({ database = 'data/panel.db', accounts = [], s
 
     if (path === '/api/business' && method === 'POST') {
       if (!user) return error(response, 401, 'Inicia sesión de nuevo.');
-      if (user.role !== 'admin') return error(response, 403, 'Tu perfil no puede crear negocios.');
+      if (singleBusiness || user.role !== 'admin') return error(response, 403, 'Tu perfil no puede crear negocios.');
       const { name, template } = await readBody(request);
       const id = randomUUID();
       const business = typeof name === 'string' && typeof template === 'string' && newBusiness(id, name.trim(), template);
@@ -172,6 +191,8 @@ if (import.meta.main) {
   if (!Array.isArray(accounts) || (process.env.PANEL_ACCOUNTS && !accounts.length)) throw new Error('PANEL_ACCOUNTS debe incluir al menos una cuenta.');
   const server = await createPanel({
     accounts, database: process.env.PANEL_DB ?? 'data/panel.db', secureCookie: process.env.PANEL_SECURE_COOKIE === '1',
+    singleBusiness: process.env.PANEL_SINGLE_BUSINESS === '1', mountAdmin: process.env.PANEL_MOUNT_ADMIN === '1',
+    publicOrigin: process.env.PANEL_ORIGIN,
   });
   const port = Number(process.env.PORT ?? 3000);
   const host = process.env.HOST ?? '127.0.0.1';

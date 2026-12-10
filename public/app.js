@@ -1,5 +1,5 @@
 import { moduleKeys, moduleLabels, access, brandPalettes, businessSettings, businessDraftIssues, catalogFields, recordFields, validLogo, websiteDefaults, publicWebsite, validateWebsite, templateOptions } from './model.js?v=admin-7';
-import { createStore, inactiveSubscription } from './store.js?v=admin-7';
+import { createStore, inactiveSubscription } from './store.js?v=instalacion-1';
 import { maxCsvLength, parseCatalogCsv } from './catalog-csv.js?v=admin-7';
 import { drawQr } from './qr.js?v=admin-7';
 
@@ -8,7 +8,8 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, character =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
 const money = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
 const symbols = { home: '▦', catalog: '▤', offers: '◇', branches: '⌖', settings: '⚙', website: '↗' };
-const store = createStore(document.querySelector('meta[name="panel-server"]')?.content);
+const singleBusiness = document.querySelector('meta[name="panel-installation"]')?.content === 'single';
+const store = createStore(document.querySelector('meta[name="panel-server"]')?.content, { singleBusiness });
 const { capabilities } = store;
 const authLink = capabilities.emailAuth ? new URLSearchParams(location.hash.slice(1)) : new URLSearchParams();
 const recoveryCode = capabilities.emailAuth ? new URLSearchParams(location.search).get('code') : null;
@@ -98,7 +99,8 @@ function summary(business, labels) {
     ['catalog', 'Ítems activos', activeRecords.catalog.length, business.modules.catalog ? labels.catalog : 'Catálogo desactivado'],
     ['offers', 'Ofertas vigentes', activeRecords.offers.length, business.modules.offers ? labels.offers : 'Promociones desactivadas'],
     ['branches', 'Sedes activas', activeRecords.branches.length, business.modules.branches ? labels.branches : 'Sedes desactivadas'],
-    ['subscription', 'Suscripción', subscriptionStates[subscription.state], 'Plan ' + planLabels[subscription.plan]],
+    ['subscription', singleBusiness ? 'Acceso' : 'Suscripción', subscriptionStates[subscription.state],
+      singleBusiness ? 'Instalación del negocio' : 'Plan ' + planLabels[subscription.plan]],
   ].map(([key, label, value, detail]) => {
     const link = keys.includes(key);
     return '<' + (link ? 'a href="#' + key + '"' : 'article') + ' class="card metric">' +
@@ -313,10 +315,10 @@ function render() {
   const subscription = role ? store.subscription : null;
   const readOnly = subscriptionReadOnly();
   const badge = $('#subscription-badge');
-  badge.hidden = !subscription;
-  $('#sidebar-plan').hidden = !subscription;
+  badge.hidden = !subscription || singleBusiness;
+  $('#sidebar-plan').hidden = !subscription || singleBusiness;
   $('#mobile-nav').hidden = true;
-  if (subscription) {
+  if (subscription && !singleBusiness) {
     const plan = 'Plan ' + planLabels[subscription.plan];
     const state = subscriptionStates[subscription.state];
     badge.textContent = plan + ' · ' + state;

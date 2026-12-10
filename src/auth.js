@@ -11,30 +11,37 @@ const idleTime = 30 * 60 * 1000;
 const busy = { status: 429, message: 'Intenta nuevamente en unos minutos.' };
 const invalidCredentials = { status: 401, message: 'Usuario o contraseña incorrectos.' };
 
+export async function prepareAccount(user, password, role) {
+  if (typeof user !== 'string' || !user.trim() || user.length > 90 || typeof password !== 'string' ||
+      password.length < 12 || password.length > 256 || !roles.includes(role)) {
+    throw new Error('Revisa el usuario y el rol. Las contraseñas requieren entre 12 y 256 caracteres.');
+  }
+  const salt = randomBytes(16);
+  return { user, salt, hash: await derive(password, salt, 64), role };
+}
+
 export async function prepareSeedAccounts(accounts) {
   const usernames = new Set();
   const prepared = [];
   for (const { user, password, role, businesses } of accounts) {
-    if (typeof user !== 'string' || !user.trim() || user.length > 90 || typeof password !== 'string' || password.length < 12 ||
-        password.length > 256 || !roles.includes(role) || !Array.isArray(businesses) || !businesses.length ||
+    if (!Array.isArray(businesses) || !businesses.length ||
         !businesses.every(id => seed.some(item => item.id === id)) || usernames.has(user)) {
       throw new Error('Revisa tus cuentas, roles y espacios. Las contraseñas requieren entre 12 y 256 caracteres.');
     }
-    const salt = randomBytes(16);
     usernames.add(user);
-    prepared.push({ user, salt, hash: await derive(password, salt, 64), role, businesses: new Set(businesses) });
+    prepared.push({ ...await prepareAccount(user, password, role), businesses: new Set(businesses) });
   }
   return prepared;
 }
 
-export function createAuth(db, secureCookie) {
+export function createAuth(db, secureCookie, cookiePath = '/') {
   const sessions = new Map();
   const attempts = new Map();
   const dummySalt = randomBytes(16);
   let activeChecks = 0;
 
   function cookie(token, seconds) {
-    return cookieName + '=' + token + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + seconds + (secureCookie ? '; Secure' : '');
+    return cookieName + '=' + token + '; Path=' + cookiePath + '; HttpOnly; SameSite=Strict; Max-Age=' + seconds + (secureCookie ? '; Secure' : '');
   }
 
   function getSession(request, now) {

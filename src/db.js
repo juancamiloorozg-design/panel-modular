@@ -21,7 +21,7 @@ function transaction(db, action) {
   }
 }
 
-export function openDatabase(database) {
+export function openDatabase(database, { seedExamples = true } = {}) {
   if (database !== ':memory:') mkdirSync(dirname(resolve(database)), { recursive: true });
   const db = new DatabaseSync(database, { enableForeignKeyConstraints: true });
   try {
@@ -56,8 +56,10 @@ export function openDatabase(database) {
       if (!columns.has('status')) db.exec("ALTER TABLE businesses ADD COLUMN status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended'))");
       if (!columns.has('expires_at')) db.exec('ALTER TABLE businesses ADD COLUMN expires_at TEXT');
 
-      const insertExample = db.prepare('INSERT OR IGNORE INTO businesses (id, data, version) VALUES (?, ?, 1)');
-      for (const business of seed) insertExample.run(business.id, JSON.stringify(business));
+      if (seedExamples && !db.prepare('SELECT EXISTS(SELECT 1 FROM users) AS present').get().present) {
+        const insertExample = db.prepare('INSERT OR IGNORE INTO businesses (id, data, version) VALUES (?, ?, 1)');
+        for (const business of seed) insertExample.run(business.id, JSON.stringify(business));
+      }
     });
 
     const countUsers = db.prepare('SELECT EXISTS(SELECT 1 FROM users) AS present');
@@ -70,6 +72,7 @@ export function openDatabase(database) {
     const findBusiness = db.prepare('SELECT data, version, plan, status, expires_at, ' + subscriptionState + ' AS subscription_state FROM businesses WHERE id = ?');
     const findPublished = db.prepare("SELECT data, version FROM businesses WHERE json_extract(data, '$.website.key') = ?");
     const insertBusiness = db.prepare('INSERT INTO businesses (id, data, version) VALUES (?, ?, 1)');
+    const insertInstalledBusiness = db.prepare("INSERT INTO businesses (id, data, version, plan) VALUES (?, ?, 1, 'basic')");
     const updateBusiness = db.prepare(`
       UPDATE businesses SET data = ?, version = version + 1
       WHERE id = ? AND version = ? AND (${subscriptionState}) = 'active'
@@ -114,6 +117,16 @@ export function openDatabase(database) {
     return {
       hasUsers,
       seedUsers,
+      installBusiness(business, account) {
+        transaction(db, () => {
+          if (hasUsers() || db.prepare('SELECT 1 FROM businesses LIMIT 1').get()) {
+            throw new Error('La base ya tiene datos.');
+          }
+          insertInstalledBusiness.run(business.id, JSON.stringify(business));
+          insertUser.run(account.user, account.salt, account.hash, account.role);
+          addMember.run(account.user, business.id, account.role);
+        });
+      },
       getUser: username => findUser.get(username),
       membership: (username, id) => findMembership.get(username, id),
       memberships: username => findMemberships.all(username),

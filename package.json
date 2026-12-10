@@ -7,6 +7,7 @@
   "scripts": {
     "start": "node server.js",
     "oficio:db": "node scripts/oficio-db.js",
+    "oficio:instalar": "node scripts/oficio-instalar.js",
     "test": "node --test"
   }
 }

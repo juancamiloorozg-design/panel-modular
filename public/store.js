@@ -59,7 +59,7 @@ function restoreDemo() {
   return { businesses: structuredClone(seed), activeId: seed[0].id };
 }
 
-export function createStore(mode) {
+export function createStore(mode, { singleBusiness = false } = {}) {
   const demo = mode === undefined;
   const emailAuth = mode === 'hosted';
   const capabilities = { publish: !demo, emailAuth, embed: emailAuth, logout: !demo };
@@ -189,7 +189,7 @@ export function createStore(mode) {
     get businesses() { return businesses; },
     get role() { return role(); },
     get subscription() { return subscription(); },
-    get canCreateBusiness() { return Boolean(sessionRole) && (emailAuth || sessionRole === 'admin'); },
+    get canCreateBusiness() { return !singleBusiness && Boolean(sessionRole) && (emailAuth || sessionRole === 'admin'); },
     get modeLabel() {
       return demo ? 'Modo demostración' : { admin: 'Administrador', editor: 'Editor', reader: 'Solo lectura' }[role()];
     },

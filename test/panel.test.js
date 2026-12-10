@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
+import { fileURLToPath } from 'node:url';
 import { createPanel } from '../server.js';
-import { DatabaseSync } from 'node:sqlite';
+import { backup, DatabaseSync } from 'node:sqlite';
 import { businessDraftIssues, businessShareText, newBusiness } from '../public/model.js';
 
 test('valida el alta y compone un resumen que solo incluye el catálogo activo y el contacto del negocio', () => {
@@ -80,6 +82,78 @@ function update(app, business, section, cookie, changes) {
     method: 'PUT', cookie, body: { data: { ...business, ...changes }, version: business.version },
   });
 }
+
+test('instala un negocio de pago único con /admin y recupera su catálogo desde un respaldo', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'oficio-instalacion-'));
+  const database = join(folder, 'cliente.sqlite');
+  const snapshot = join(folder, 'respaldo.sqlite');
+  const publicOrigin = 'https://www.cliente.example';
+  const options = { database, publicOrigin, mountAdmin: true, singleBusiness: true, secureCookie: true };
+  const installer = fileURLToPath(new URL('../scripts/oficio-instalar.js', import.meta.url));
+  const install = () => spawnSync(process.execPath, [installer, 'Negocio de prueba', 'dueno', 'tienda'], {
+    env: { ...process.env, PANEL_DB: database, PANEL_ADMIN_PASSWORD: password }, encoding: 'utf8',
+  });
+  let app;
+  try {
+    await assert.rejects(start(options), /Primero inicializa/);
+    const result = install();
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(install().stderr, /ya contiene un archivo/);
+    app = await start(options);
+    assert.equal((await app.request('/')).status, 404);
+    assert.equal((await app.request('/api/session')).status, 404);
+    assert.equal((await app.request('/admin')).headers.get('location'), '/admin/');
+    const home = await app.request('/admin/');
+    assert.match(await home.text(), /name="panel-installation" content="single"/);
+    const credentials = { user: 'dueno', password };
+    assert.equal((await app.request('/admin/api/login', {
+      method: 'POST', body: credentials, headers: { origin: 'https://otro.example' },
+    })).status, 415);
+    const logged = await app.request('/admin/api/login', {
+      method: 'POST', body: credentials, headers: { origin: publicOrigin },
+    });
+    assert.equal(logged.status, 200);
+    const cookieHeader = logged.headers.get('set-cookie');
+    assert.match(cookieHeader, /Path=\/admin\/; HttpOnly; SameSite=Strict;.*Secure/);
+    const cookie = cookieHeader.split(';')[0];
+    const { businesses } = await logged.json();
+    assert.equal(businesses.length, 1);
+    const [business] = businesses;
+    assert.equal(business.name, 'Negocio de prueba');
+    assert.equal(business.expires_at, null);
+    assert.equal((await app.request('/admin/api/business', {
+      method: 'POST', body: { name: 'Otro', template: 'tienda' }, cookie, headers: { origin: publicOrigin },
+    })).status, 403);
+
+    const route = '/admin/api/business/' + business.id;
+    const changed = await app.request(route + '/catalog', {
+      method: 'PUT', cookie, headers: { origin: publicOrigin },
+      body: { version: business.version, data: { catalog: [
+        { id: 'c1', name: 'Pan', detail: 'Panadería', extra: '', value: 5500, active: true },
+      ] } },
+    });
+    assert.equal(changed.status, 200);
+    const { version } = await changed.json();
+    const published = await app.request(route + '/website', {
+      method: 'PUT', cookie, headers: { origin: publicOrigin },
+      body: { version, data: { publish: true, headline: '', intro: '', layout: 'cards', catalog: true, offers: false, branches: false, customFields: false } },
+    });
+    assert.equal(published.status, 200);
+    const publicPath = '/api/public/website/' + (await published.json()).website.key;
+    const source = new DatabaseSync(database, { readOnly: true });
+    try { await backup(source, snapshot); } finally { source.close(); }
+    await app.close();
+    app = undefined;
+    app = await start({ ...options, database: snapshot });
+    assert.equal((await (await app.request(publicPath)).json()).catalog.items[0].price, 5500);
+    const restored = await app.request('/admin/api/login', { method: 'POST', body: credentials, headers: { origin: publicOrigin } });
+    assert.equal(restored.status, 200);
+    assert.equal((await restored.json()).businesses[0].id, business.id);
+  } finally {
+    await app?.close();
+    await rm(folder, { recursive: true, force: true });
+  }
+});
 
 test('sirve la demo y sus recursos sin exponer la API', async () => {
   const app = await start();

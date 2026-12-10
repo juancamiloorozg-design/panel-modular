@@ -22,6 +22,41 @@ npm start
 
 Abre http://127.0.0.1:3000. En una instalación nueva, sin cuentas ni base con usuarios, se abre el modo demostración. Los cambios de la demo se guardan en el navegador. También puedes publicar `public/` como sitio estático. Usa datos ficticios en la demo pública.
 
+## Entregar Oficio a un negocio
+
+Esta modalidad instala un negocio en un servidor Node.js 24 o superior. Usa una base SQLite nueva en un volumen persistente y una cuenta para el dueño. El comando crea el negocio sin datos de muestra. Puedes elegir la plantilla `tienda`, `servicios`, `taller` o `blanco`.
+
+Desde Bash, en el directorio del proyecto:
+
+```sh
+export PANEL_DB=/var/data/oficio/cliente.sqlite
+read -r -s -p 'Contraseña para el cliente: ' PANEL_ADMIN_PASSWORD
+export PANEL_ADMIN_PASSWORD
+npm run oficio:instalar -- "Mi negocio" dueno tienda
+unset PANEL_ADMIN_PASSWORD
+```
+
+En PowerShell, define `PANEL_DB` con una ruta absoluta y ejecuta `$env:PANEL_ADMIN_PASSWORD = Read-Host -MaskInput 'Contraseña para el cliente'` antes del mismo comando npm. Quita la variable con `Remove-Item Env:PANEL_ADMIN_PASSWORD` después de instalar. Usa una ruta nueva, fuera de la carpeta pública. El instalador rechaza la ruta si el archivo ya existe.
+
+Arranca el servidor con la misma base y estas variables. En el ejemplo el proxy corre en la misma máquina. Si corre en otro servicio, ajusta `HOST` para que pueda alcanzar Node.js.
+
+```sh
+export PANEL_DB=/var/data/oficio/cliente.sqlite
+export PANEL_SINGLE_BUSINESS=1
+export PANEL_MOUNT_ADMIN=1
+export PANEL_ORIGIN=https://www.empresa.example
+export PANEL_SECURE_COOKIE=1
+export HOST=127.0.0.1
+export PORT=3000
+npm start
+```
+
+Para probar en local, usa `PANEL_ORIGIN=http://127.0.0.1:3000` y `PANEL_SECURE_COOKIE=0`. Abre `http://127.0.0.1:3000/admin`. El modo de un negocio deshabilita la creación de negocios adicionales y conserva la edición, la configuración y la exportación.
+
+En una vista previa de la web del cliente, revisa primero si `/admin` ya está ocupado. Configura su servidor web para enviar `/admin`, `/admin/*` y `/api/public/website/*` a Oficio conservando los prefijos y el dominio visible. Mantén el encabezado `Origin` de la petición, `Set-Cookie` de la respuesta y las instrucciones de caché. El resto de las rutas sigue en la web del cliente. En **Conectar sitio web**, publica el catálogo y agrega su URL JSON a la sección de productos de la página, como se muestra más adelante.
+
+Antes de publicar con autorización del cliente, comprueba en la vista previa que el dueño pueda iniciar sesión, editar un precio y verlo en la web, y que los datos sobrevivan a un reinicio. Genera un respaldo con `npm run oficio:db -- respaldar <ruta-nueva>` y prueba su restauración en una ruta separada. Entrega al dueño su enlace `/admin`, su cuenta y la ubicación de los respaldos.
+
 ## Ejecutar con cuentas y SQLite
 
 Para iniciar una instalación local con cuentas, configura `PANEL_ACCOUNTS` con el secreto de arranque. En este ejemplo de PowerShell, sustituye `TU-CLAVE-DE-12-O-MAS-CARACTERES` antes de ejecutar el servidor.
