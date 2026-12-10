@@ -20,9 +20,9 @@ export function error(response, status, message) {
   return send(response, status, { error: message });
 }
 
-export function validateJsonRequest(request, secureCookie) {
+export function validateJsonRequest(request, secureCookie, publicOrigin) {
   const origin = request.headers.origin;
-  const expectedOrigin = (secureCookie ? 'https://' : 'http://') + request.headers.host;
+  const expectedOrigin = publicOrigin ?? (secureCookie ? 'https://' : 'http://') + request.headers.host;
   if (request.method !== 'GET' && ((origin && origin !== expectedOrigin) || request.headers['sec-fetch-site'] === 'cross-site' ||
       !/^application\/json(?:;|$)/i.test(request.headers['content-type'] ?? ''))) {
     return { status: 415, message: 'La solicitud requiere JSON del mismo sitio.' };
