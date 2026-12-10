@@ -30,6 +30,9 @@ export const seed = [
 ];
 
 export const moduleKeys = ['catalog', 'offers', 'branches'];
+export const brandPalettes = [
+  ['#059669', 'Esmeralda'], ['#2563EB', 'Cobalto'], ['#D97706', 'Terracota'], ['#4F46E5', 'Índigo'], ['#BE123C', 'Vino'],
+];
 export const catalogFields = ['fieldLabel', 'fieldTwo', 'fieldThree'];
 export const recordFields = ['extra', 'extraTwo', 'extraThree'];
 export const businessSettings = [

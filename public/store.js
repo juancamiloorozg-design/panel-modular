@@ -1,4 +1,5 @@
-import { businessDraftIssues, businessShareText, newBusiness, seed, validateBusiness } from './model.js?v=mobile-1';
+import { access, businessDraftIssues, businessShareText, newBusiness, seed, validateBusiness } from './model.js?v=admin-7';
+import { parseCatalogCsv } from './catalog-csv.js?v=admin-7';
 
 const storageKey = 'panel-modular-v1';
 const guest = { role: '', businesses: [] };
@@ -169,8 +170,21 @@ export function createStore(mode) {
     return true;
   }
 
+  async function importCatalog(csv, businessId, version) {
+    const business = current();
+    if (!business || business.id !== businessId) throw new StoreError(409, 'Vuelve a abrir el importador en el negocio seleccionado.');
+    if (!access(role(), 'catalog')) throw new StoreError(403, errors[403]);
+    if (subscription()?.state !== 'active') throw new StoreError(403, inactiveSubscription);
+    if (!business.modules.catalog) throw new StoreError(409, 'Activa el catálogo antes de importar.');
+    const rows = parseCatalogCsv(csv);
+    if (business.catalog.length + rows.length > 500) throw new StoreError(422, 'El catálogo admite hasta 500 registros en total.');
+    const imported = rows.map(entry => ({ id: crypto.randomUUID(), ...entry }));
+    const persisted = await saveBusiness({ ...business, catalog: [...business.catalog, ...imported] }, 'catalog', version);
+    return { count: imported.length, persisted };
+  }
+
   return {
-    capabilities, load, authenticate, logout, selectBusiness, createBusiness, saveBusiness, current,
+    capabilities, load, authenticate, logout, selectBusiness, createBusiness, saveBusiness, importCatalog, current,
     shareText: () => role() && current() ? businessShareText(current()) : '',
     get businesses() { return businesses; },
     get role() { return role(); },
