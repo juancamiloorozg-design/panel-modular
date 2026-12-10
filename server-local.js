@@ -41,6 +41,12 @@ export async function createPanel({ database = 'data/panel.db', accounts = [], s
     ['/app.js', ['app.js', 'text/javascript']],
     ['/model.js', ['model.js', 'text/javascript']],
     ['/styles.css', ['styles.css', 'text/css']],
+    ['/store.js', ['store.js', 'text/javascript']],
+    ['/catalog-csv.js', ['catalog-csv.js', 'text/javascript']],
+    ['/qr.js', ['qr.js', 'text/javascript']],
+    ['/oficio-marca-clara.svg', ['oficio-marca-clara.svg', 'image/svg+xml']],
+    ['/oficio-marca-oscura.svg', ['oficio-marca-oscura.svg', 'image/svg+xml']],
+    ['/oficio-favicon.svg', ['oficio-favicon.svg', 'image/svg+xml']],
   ]);
   const assets = new Map([...files].map(([url, [name, mime]]) => {
     let body = readFileSync(new URL(name === 'index.html' ? './panel.html' : './public/' + name, import.meta.url), 'utf8');

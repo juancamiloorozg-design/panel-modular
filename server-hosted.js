@@ -1,11 +1,11 @@
 import { createServer } from 'node:http';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { access, newBusiness, validateBusiness, catalogFields, recordFields,
+import { access, newBusiness, validateBusiness, businessSettings, recordFields,
   websiteDefaults, publicWebsite, validateWebsite } from './public/model.js';
 
 const limit = 2 * 1024 * 1024;
-const settingsFields = ['name', 'industry', 'color', 'logo', 'email', 'phone', 'catalogLabel', ...catalogFields, 'modules'];
+const settingsFields = [...businessSettings, 'modules'];
 const modules = ['catalog', 'branches', 'offers'];
 const pick = (value, keys) => Object.fromEntries(keys.filter(key => Object.hasOwn(value ?? {}, key)).map(key => [key, value[key]]));
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -35,6 +35,12 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
     '/app.js': [new URL('./public/app.js', import.meta.url), 'text/javascript'],
     '/model.js': [new URL('./public/model.js', import.meta.url), 'text/javascript', new URL('./public/model.mjs', import.meta.url)],
     '/styles.css': [new URL('./public/styles.css', import.meta.url), 'text/css'],
+    '/store.js': [new URL('./public/store.js', import.meta.url), 'text/javascript'],
+    '/catalog-csv.js': [new URL('./public/catalog-csv.js', import.meta.url), 'text/javascript'],
+    '/qr.js': [new URL('./public/qr.js', import.meta.url), 'text/javascript'],
+    '/oficio-marca-clara.svg': [new URL('./public/oficio-marca-clara.svg', import.meta.url), 'image/svg+xml'],
+    '/oficio-marca-oscura.svg': [new URL('./public/oficio-marca-oscura.svg', import.meta.url), 'image/svg+xml'],
+    '/oficio-favicon.svg': [new URL('./public/oficio-favicon.svg', import.meta.url), 'image/svg+xml'],
     '/embed.js': [new URL('./public/embed.js', import.meta.url), 'text/javascript'],
   }));
 

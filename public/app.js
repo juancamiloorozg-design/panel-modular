@@ -1,85 +1,75 @@
-import { seed, moduleKeys, moduleLabels, access, catalogFields, recordFields, newBusiness, validateBusiness, websiteDefaults, publicWebsite, validateWebsite } from './model.js';
+import { moduleKeys, moduleLabels, access, brandPalettes, businessSettings, businessDraftIssues, catalogFields, recordFields, validLogo, websiteDefaults, publicWebsite, validateWebsite, templateOptions } from './model.js?v=admin-7';
+import { createStore, inactiveSubscription } from './store.js?v=admin-7';
+import { maxCsvLength, parseCatalogCsv } from './catalog-csv.js?v=admin-7';
+import { drawQr } from './qr.js?v=admin-7';
 
 const $ = selector => document.querySelector(selector);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, character =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
 const money = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
-const storageKey = 'panel-modular-v1';
 const symbols = { home: '▦', catalog: '▤', offers: '◇', branches: '⌖', settings: '⚙', website: '↗' };
-const serverMode = document.querySelector('meta[name="panel-server"]')?.content;
-const demo = serverMode === undefined;
-const hosted = serverMode === 'hosted';
-const authLink = hosted ? new URLSearchParams(location.hash.slice(1)) : new URLSearchParams();
-const recoveryCode = hosted ? new URLSearchParams(location.search).get('code') : null;
-const expiredRecovery = !!(hosted && authLink.get('type') === 'recovery' && !authLink.get('token') && !recoveryCode);
+const store = createStore(document.querySelector('meta[name="panel-server"]')?.content);
+const { capabilities } = store;
+const authLink = capabilities.emailAuth ? new URLSearchParams(location.hash.slice(1)) : new URLSearchParams();
+const recoveryCode = capabilities.emailAuth ? new URLSearchParams(location.search).get('code') : null;
+const expiredRecovery = authLink.get('type') === 'recovery' && !authLink.get('token') && !recoveryCode;
 let emailToken = recoveryCode ?? authLink.get('token');
 let authMode = recoveryCode ? 'reset' : emailToken ? (authLink.get('type') === 'recovery' ? 'reset' : 'confirm') :
   expiredRecovery ? 'recover' : 'login';
-if (hosted && (emailToken || authLink.has('access_token') || authLink.has('error'))) {
+if (emailToken || authLink.has('access_token') || authLink.has('error')) {
   history.replaceState(null, '', location.pathname);
 }
-const api = async (path, opts = {}) => {
-  const response = await fetch('./api/' + path, {
-    ...opts, headers: { 'Content-Type': 'application/json' },
-  });
-  const payload = await response.json();
-  if (!response.ok) throw new Error(payload.error);
-  return payload;
-};
-let businesses = structuredClone(seed);
-let activeId = seed[0].id;
-let role = demo ? 'admin' : '';
+let role = '';
+let saving = false;
+let reviewedCsv = null;
 let query = '';
 let filter = 'all';
 let section = 'home';
 const main = $('#main');
 const editor = $('#editor');
-const current = () => businesses.find(business => business.id === activeId) ?? businesses[0];
+const current = store.current;
+const subscriptionReadOnly = () => Boolean(store.subscription && store.subscription.state !== 'active');
+const planLabels = { demo: 'Demo', basic: 'Basic', pro: 'Pro' };
+const subscriptionStates = { active: 'Activa', suspended: 'Suspendida', expired: 'Vencida' };
 const initials = name => name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
 const visibleFields = business => catalogFields.flatMap((field, index) => business[field] ?
   [[business[field], recordFields[index]]] : []);
 const status = item => '<span class="pill ' + (item.active ? 'active">Activo' : 'inactive">Inactivo') + '</span>';
-const notice = message => {
+const notice = (message, persistent = false) => {
   const target = editor.open ? $('#dialog-notice') : $('#notice');
   target.textContent = message;
   clearTimeout(notice.timer);
-  notice.timer = setTimeout(() => { target.textContent = ''; }, 4000);
+  if (!persistent) notice.timer = setTimeout(() => { target.textContent = ''; }, 4000);
 };
 const displayValue = (key, value) => ({ catalog: money.format(value), offers: value + ' %', branches: esc(value) })[key];
 const pageTitle = (name, description, controls = '') =>
   '<div class="page-title"><div><h1>' + esc(name) + '</h1><p>' + esc(description) + '</p></div>' + controls + '</div>';
+const recordAction = { catalog: 'Añadir al catálogo', offers: 'Añadir promoción', branches: 'Añadir sede' };
+const newRecordButton = key => '<button class="primary" type="button" data-edit="">' + recordAction[key] + '</button>';
+const defaultSummary = 'Gestiona el catálogo y la operación de tu negocio.';
 
-function restore() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(storageKey));
-    if (Array.isArray(saved?.businesses) && saved.businesses.length > 0 && saved.businesses.length <= 20 &&
-        saved.businesses.every(item => typeof item?.id === 'string' && validateBusiness(item, item.id)) &&
-        new Set(saved.businesses.map(item => item.id)).size === saved.businesses.length) {
-      businesses = saved.businesses;
-      activeId = saved.activeId;
-    }
-  } catch { /* The default demo also works without browser storage. */ }
-}
-
-function saveDemo(next) {
-  try {
-    localStorage.setItem(storageKey, JSON.stringify({ businesses: next, activeId }));
-    return true;
-  } catch { return false; }
-}
-
-async function save(update, targetSection, version) {
-  if (demo) {
-    if (!validateBusiness(update, update.id)) throw new Error('Revisa los datos antes de guardar.');
-    businesses = businesses.map(item => item.id === update.id ? update : item);
-    return saveDemo(businesses);
-  }
-  const data = targetSection === 'website' ? update.website : update;
-  const result = await api('business/' + update.id + '/' + targetSection, {
-    method: 'PUT', body: JSON.stringify({ data, version }),
+function setupGuide(business, labels, keys, active) {
+  const canConfigure = access(role, 'settings');
+  const firstModule = keys.find(key => access(role, key));
+  if (!keys.length) return '';
+  const steps = [];
+  if (firstModule) steps.push({
+    title: 'Añade contenido', detail: 'Guarda un registro activo en ' + labels[firstModule] + ' para empezar.',
+    href: '#' + firstModule, action: recordAction[firstModule], done: active > 0,
   });
-  businesses = businesses.map(item => item.id === update.id ? result : item);
-  return true;
+  if (canConfigure) steps.push({
+    title: 'Prepara tu catálogo web', detail: 'Elige qué verá el cliente y revisa la vista previa.',
+    href: '#website', action: 'Configurar catálogo web', done: Boolean(business.website),
+  });
+  if (canConfigure && capabilities.publish) steps.push({
+    title: 'Publica cuando esté listo', detail: 'Obtén el enlace que podrá leer la página del cliente.',
+    href: '#website', action: 'Ir a publicación', done: Boolean(business.website?.key),
+  });
+  if (!steps.some(step => !step.done)) return '';
+  return '<section class="card setup-guide" aria-labelledby="setup-title"><h2 id="setup-title">Empieza con Oficio</h2><ul>' +
+    steps.map(step => '<li><div><strong>' + step.title + '</strong><p>' + esc(step.detail) + '</p></div>' +
+      (step.done ? '<span class="setup-done">Completado</span>' : '<a class="text-action" href="' + step.href + '">' + step.action + ' <span aria-hidden="true">→</span></a>') +
+      '</li>').join('') + '</ul></section>';
 }
 
 function rowTable(business, key, entries, editable) {
@@ -99,58 +89,69 @@ function rowTable(business, key, entries, editable) {
 
 function summary(business, labels) {
   const keys = moduleKeys.filter(key => business.modules[key]);
-  const stats = keys.map(key => {
-    const entries = business[key];
-    return { key, total: entries.length, active: entries.filter(item => item.active).length };
-  });
-  const total = stats.reduce((sum, item) => sum + item.total, 0);
-  const active = stats.reduce((sum, item) => sum + item.active, 0);
-  const percent = total ? Math.round(active * 100 / total) : 0;
-  const hero = '<section class="hero"><div class="hero-copy">' +
-    '<div class="hero-context">' +
-    (business.logo ? '<img class="hero-logo" src="' + esc(business.logo) + '" alt="" referrerpolicy="no-referrer">' : '') +
-    '<span>' + esc(business.industry || 'Espacio de trabajo') + '</span></div>' +
-    '<h1>' + esc(business.name) + '</h1><p>Gestiona el catálogo y la operación de tu negocio.</p>' +
-    (business.modules.catalog ? '<a class="hero-link" href="#catalog">Abrir catálogo <span aria-hidden="true">↗</span></a>' :
-      access(role, 'settings') ? '<a class="hero-link" href="#settings">Configurar negocio <span aria-hidden="true">↗</span></a>' : '') +
-    '</div>' + (total ? '<div class="hero-chart"><div class="ring" style="--progress:' + percent + '%"><strong>' +
-      percent + '%</strong></div><div><strong>Registros activos</strong><small>' +
-      active + ' de ' + total + ' registros</small></div></div>' : '') + '</section>';
-  const metrics = stats.length ? '<div class="cards" aria-label="Indicadores del negocio">' + stats.map(({ key, total, active }) =>
-    '<a class="card metric" href="#' + key + '"><span class="metric-icon icon-' + key + '" aria-hidden="true">' +
-    symbols[key] + '</span><span class="metric-label">' + esc(labels[key]) + '</span>' +
-    '<span class="metric-arrow" aria-hidden="true">↗</span><strong>' + total + '</strong><small>' +
-    '<span class="status-dot' + (active ? '' : ' status-dot-muted') + '" aria-hidden="true"></span>' + active + (active === 1 ? ' activo' : ' activos') + '</small></a>'
-  ).join('') + '</div>' : '';
-  const catalog = business.modules.catalog ? '<section class="card"><div class="card-header"><div><h2>' +
-    esc(labels.catalog) + '</h2><p>Vista previa del catálogo</p></div><a class="text-action" href="#catalog">Ver todos <span aria-hidden="true">→</span></a></div>' +
-    (business.catalog.length ? rowTable(business, 'catalog', business.catalog.slice(0, 5), false) : '<p class="empty">El catálogo está vacío.</p>') +
-    '</section>' : '';
-  const branches = business.modules.branches ? '<section class="card branches-card"><div class="card-header"><div><h2>Sedes</h2><p>Ubicaciones del negocio</p></div>' +
-    '<a class="text-action" href="#branches">Ver todas <span aria-hidden="true">→</span></a></div>' +
-    (business.branches.length ? '<ul class="branch-list">' + business.branches.slice(0, 4).map(item =>
-      '<li><span class="branch-icon" aria-hidden="true">⌖</span><div><strong>' + esc(item.name) +
-      '</strong><small>' + esc(item.detail || 'Dirección pendiente') + '</small></div>' + status(item) + '</li>'
-    ).join('') + '</ul>' : '<p class="empty">Todavía no hay sedes registradas.</p>') + '</section>' : '';
-  return hero + metrics + '<div class="overview-grid' + (catalog && branches ? ' with-sides' : '') + '">' + catalog + branches + '</div>' +
-    (keys.length === 0 ? '<p class="empty">' + (access(role, 'settings') ?
-      'Activa módulos desde Configuración para empezar.' : 'Este espacio todavía no tiene módulos activos.') + '</p>' : '');
+  const activeRecords = Object.fromEntries(moduleKeys.map(key => [
+    key, business.modules[key] ? business[key].filter(item => item.active) : [],
+  ]));
+  const active = Object.values(activeRecords).reduce((count, items) => count + items.length, 0);
+  const subscription = store.subscription;
+  const metrics = [
+    ['catalog', 'Ítems activos', activeRecords.catalog.length, business.modules.catalog ? labels.catalog : 'Catálogo desactivado'],
+    ['offers', 'Ofertas vigentes', activeRecords.offers.length, business.modules.offers ? labels.offers : 'Promociones desactivadas'],
+    ['branches', 'Sedes activas', activeRecords.branches.length, business.modules.branches ? labels.branches : 'Sedes desactivadas'],
+  ];
+  if (subscription) {
+    metrics.push(['subscription', 'Suscripción', subscriptionStates[subscription.state], 'Plan ' + planLabels[subscription.plan]]);
+  }
+  const metricCards = metrics.map(([key, label, value, detail]) => {
+    const link = keys.includes(key);
+    return '<' + (link ? 'a href="#' + key + '"' : 'article') + ' class="card metric">' +
+      '<span class="metric-icon icon-' + key + '" aria-hidden="true">' + (symbols[key] || '◈') + '</span>' +
+      '<span class="metric-label">' + esc(label) + '</span><strong>' + esc(value) + '</strong><small>' + esc(detail) + '</small>' +
+      (link ? '</a>' : '</article>');
+  }).join('');
+  const hero = '<section class="hero"><div class="hero-copy"><div class="hero-identity">' +
+    (business.logo ? '<img class="hero-logo" data-business-logo hidden src="' + esc(business.logo) + '" alt="" referrerpolicy="no-referrer">' : '') +
+    '<span class="hero-logo hero-logo-fallback" aria-hidden="true">' + esc(initials(business.name)) + '</span><div>' +
+    (business.industry ? '<p class="hero-industry">' + esc(business.industry) + '</p>' : '') +
+    '<h1>' + esc(business.name) + '</h1></div></div><p class="hero-description">' + esc(business.summaryText || defaultSummary) + '</p>' +
+    '<div class="hero-actions"><button type="button" class="hero-link" id="copy-business-summary">Copiar resumen para WhatsApp</button>' +
+    (business.modules.catalog ? '<a class="hero-link hero-link-secondary" href="#catalog">Ver catálogo y precios</a>' : '') +
+    (access(role, 'settings') ? '<a class="hero-link hero-link-secondary" href="#settings">Configuración</a>' : '') +
+    '</div></div></section>';
+  const table = '<section class="card"><div class="card-header"><div><h2>' + esc(labels.catalog) +
+    '</h2><p>Registros activos</p></div>' + (business.modules.catalog ? '<a class="text-action" href="#catalog">Ver catálogo</a>' : '') + '</div>' +
+    (activeRecords.catalog.length ? rowTable(business, 'catalog', activeRecords.catalog.slice(0, 5), false) :
+      '<p class="empty">No hay ítems activos en el catálogo.</p>') + '</section>';
+  const qr = '<section class="card settings-card qr-card"><h2>QR del sitio web</h2>' +
+    (validLogo(business.siteUrl) ? '<canvas id="business-qr" role="img" aria-label="Código QR del sitio web de ' + esc(business.name) + '"></canvas>' +
+      '<a class="qr-url" href="' + esc(business.siteUrl) + '" target="_blank" rel="noopener noreferrer">' + esc(business.siteUrl) + '</a>' +
+      '<button class="primary" id="download-qr" type="button">Descargar PNG</button>' :
+      '<p class="field-help">Configura el sitio web del negocio para generar su código QR.</p>' +
+      (access(role, 'settings') ? '<a class="text-action" href="#settings">Configurar sitio web</a>' : '')) + '</section>';
+  return hero + '<div class="cards dashboard-metrics" aria-label="Indicadores del negocio">' + metricCards + '</div>' +
+    '<div class="overview-grid with-sides">' + table + qr + '</div>' + setupGuide(business, labels, keys, active);
 }
 
 function collection(business, key, label) {
-  const editable = access(role, key);
+  const editable = access(role, key) && !subscriptionReadOnly();
+  const actions = editable ? '<div class="section-actions">' +
+    (key === 'catalog' ? '<button type="button" class="subtle" id="open-csv">Importar CSV</button>' : '') + newRecordButton(key) + '</div>' : '';
+  if (!business[key].length) {
+    return pageTitle(label, 'Gestiona los registros de ' + business.name + '.', actions) +
+      '<section class="card collection-empty"><h2>' + (key === 'catalog' ? 'Tu catálogo está vacío' : 'Todavía no hay ' + label.toLocaleLowerCase('es')) + '</h2>' +
+      (editable ? '<p>Agrega registros para empezar.</p>' : '') + '</section>';
+  }
   const entries = business[key].filter(item => {
     const matched = [item.name, item.detail, ...(key === 'catalog' ? visibleFields(business).map(([, field]) => item[field]) : [])].join(' ').toLocaleLowerCase('es').includes(query.toLocaleLowerCase('es'));
     return matched && (filter === 'all' || item.active === (filter === 'active'));
   });
-  return pageTitle(label, 'Consulta y organiza los registros de ' + business.name + '.',
-    editable ? '<button class="primary" data-edit="">＋ Nuevo registro</button>' : '') +
+  return pageTitle(label, 'Consulta y organiza los registros de ' + business.name + '.', actions) +
     '<section class="card"><div class="toolbar"><input id="search" type="search" placeholder="Buscar por nombre o descripción" aria-label="Buscar registros" value="' + esc(query) +
     '"><select id="filter" aria-label="Filtrar por estado">' +
     [['all', 'Todos los estados'], ['active', 'Activos'], ['inactive', 'Inactivos']].map(([value, text]) =>
       '<option value="' + value + '"' + (filter === value ? ' selected' : '') + '>' + text + '</option>').join('') +
     '</select></div><div id="results">' +
-    (entries.length ? rowTable(business, key, entries, editable) : '<p class="empty">No hay registros para mostrar.</p>') +
+    (entries.length ? rowTable(business, key, entries, editable) : '<p class="empty">Ningún registro coincide con la búsqueda y el estado seleccionados.</p>') +
     '</div></section>';
 }
 
@@ -159,21 +160,65 @@ function input(label, name, value, attrs = '') {
 }
 
 function settings(business) {
-  return pageTitle('Configuración', 'Personaliza este espacio de trabajo.') +
-    '<form id="settings-form"><section class="card settings-card"><h2>Identidad y contacto</h2><div class="fields">' +
+  const labels = moduleLabels(business);
+  return pageTitle('Configuración', 'Personaliza el panel de tu negocio.') +
+    '<form id="settings-form" class="customization"><div><section class="card settings-card"><h2>Identidad y contacto</h2><div class="fields">' +
       input('Nombre del negocio', 'name', business.name, 'required maxlength="90"') +
       input('Tipo de negocio', 'industry', business.industry, 'maxlength="90"') +
       input('Correo', 'email', business.email, 'type="email" maxlength="90"') +
       input('WhatsApp o teléfono', 'phone', business.phone, 'type="tel" maxlength="90"') +
+      input('Sitio web del negocio', 'siteUrl', business.siteUrl, 'type="url" maxlength="500" placeholder="https://tu-negocio.com" pattern="https://.+"') +
       input('URL HTTPS del logo', 'logo', business.logo, 'type="url" maxlength="500" pattern="https://.+"') +
-      input('Color de marca', 'color', business.color, 'type="color"') +
-    '</div></section><section class="card settings-card"><h2>Módulos y catálogo</h2><div class="fields">' +
-      input('Nombre del catálogo en el menú', 'catalogLabel', business.catalogLabel, 'required maxlength="90"') +
+      input('Descripción en el resumen', 'summaryText', business.summaryText, 'maxlength="160" placeholder="Una frase sobre tu negocio"') +
+    '</div><p class="field-help" id="logo-help" role="status">Usa el enlace directo a una imagen PNG, JPG o WebP para el logo.</p>' +
+    '<div class="brand-colors"><div role="group" aria-label="Colores de marca">' + brandPalettes.map(([hex, name]) =>
+      '<button type="button" class="color-swatch" data-brand-color="' + hex + '" aria-label="' + name + '" title="' + name + '" style="--swatch:' + hex + '"></button>').join('') +
+    '</div>' + input('Color personalizado', 'color', business.color, 'type="color"') + '</div></section>' +
+    '<section class="card settings-card"><h2>Módulos del menú</h2><div class="module-settings">' + [
+      ['catalog', 'catalogLabel', 'Catálogo', 'Nombre del catálogo', 'required maxlength="90"'],
+      ['offers', 'offersLabel', 'Promociones', 'Nombre de promociones', 'maxlength="90"'],
+      ['branches', 'branchesLabel', 'Sedes', 'Nombre de sedes', 'maxlength="90"'],
+    ].map(([key, name, label, caption, attrs]) => '<div class="module-setting"><label class="module-toggle"><input type="checkbox" name="' + key + '"' +
+      (business.modules[key] ? ' checked' : '') + '> ' + label + '</label>' + input(caption + ' en el menú', name, labels[key], attrs) + '</div>').join('') +
+    '</div></section><section class="card settings-card"><h2>Campos del catálogo</h2><p class="field-help">Agrega detalles como duración, material o unidad de venta.</p><div class="fields">' +
       catalogFields.map((key, index) => input('Campo personalizado ' + (index + 1), key, business[key], 'maxlength="90"')).join('') +
-    '</div><div class="checks">' + moduleKeys.map(key =>
-      '<label><input type="checkbox" name="' + key + '"' + (business.modules[key] ? ' checked' : '') + '> ' +
-      { catalog: 'Catálogo', offers: 'Promociones', branches: 'Sedes' }[key] + '</label>').join('') +
-    '</div></section><button class="primary">Guardar cambios</button></form>';
+    '</div></section><button class="primary">Guardar cambios</button></div>' +
+    '<section class="card settings-card customization-preview"><h2>Vista previa del panel</h2><div class="preview-brand"><div class="hero-identity">' +
+    '<img data-business-logo hidden alt="" referrerpolicy="no-referrer"><span class="hero-logo-fallback" aria-hidden="true"></span>' +
+    '<div><small id="preview-industry" class="hero-industry"></small><strong id="preview-business-name"></strong></div></div>' +
+    '<p id="preview-description" class="hero-description"></p></div>' +
+    '<ul class="preview-menu" id="preview-menu" aria-label="Menú de ejemplo"></ul></section></form>';
+}
+
+function updateSettingsPreview(form, refreshLogo = false) {
+  const values = Object.fromEntries(new FormData(form));
+  const preview = form.querySelector('.customization-preview');
+  preview.style.setProperty('--accent', values.color);
+  const name = values.name.trim() || 'Tu negocio';
+  $('#preview-business-name').textContent = name;
+  $('#preview-industry').textContent = values.industry.trim();
+  $('#preview-description').textContent = values.summaryText.trim() || defaultSummary;
+  preview.querySelector('.hero-logo-fallback').textContent = initials(name);
+  for (const swatch of form.querySelectorAll('[data-brand-color]')) {
+    swatch.setAttribute('aria-pressed', String(swatch.dataset.brandColor.toLowerCase() === values.color.toLowerCase()));
+  }
+  if (refreshLogo) {
+    const logo = preview.querySelector('[data-business-logo]');
+    const source = values.logo.trim();
+    logo.hidden = true;
+    logo.nextElementSibling.hidden = false;
+    const logoHelp = $('#logo-help');
+    logoHelp.textContent = 'Usa el enlace directo a una imagen PNG, JPG o WebP para el logo.';
+    if (!validLogo(source)) logo.removeAttribute('src');
+    else if (logo.getAttribute('src') !== source) logo.setAttribute('src', source);
+    else if (logo.complete && logo.naturalWidth > 0) {
+      logo.hidden = false;
+      logo.nextElementSibling.hidden = true;
+    } else if (logo.complete) logoHelp.textContent = 'No se pudo cargar el logo. Revisa que el enlace abra directamente una imagen.';
+  }
+  const labels = moduleLabels(Object.fromEntries(['catalogLabel', 'offersLabel', 'branchesLabel'].map(key => [key, values[key].trim()])));
+  $('#preview-menu').innerHTML = ['Resumen', ...moduleKeys.filter(key => values[key]).map(key => labels[key]), 'Configuración', 'Conectar sitio web']
+    .map(label => '<li>' + esc(label) + '</li>').join('');
 }
 
 function websitePreview(site) {
@@ -185,22 +230,24 @@ function websitePreview(site) {
         '</article>').join('') : '<p>Sin registros activos.</p>') + '</div></section>';
   }
   return '<div class="web-sample ' + (site.layout === 'list' ? 'web-list' : 'web-cards') + '">' +
-    '<div class="web-sample-title">' + (site.logo ? '<img src="' + esc(site.logo) + '" alt="" referrerpolicy="no-referrer">' : '') +
+    '<div class="web-sample-title">' + (site.logo ? '<img data-business-logo hidden src="' + esc(site.logo) + '" alt="" referrerpolicy="no-referrer">' : '') +
     '<div><h2>' + esc(site.headline) + '</h2>' + (site.intro ? '<p>' + esc(site.intro) + '</p>' : '') + '</div></div>' +
     (site.catalog ? cards(site.catalog.title, site.catalog.items, item =>
       [item.category, money.format(item.price), ...item.fields.map(field => field.label + ': ' + field.value)]) : '') +
-    cards('Promociones', site.offers, item => [item.description, item.discount + ' % de descuento']) +
-    cards('Sedes', site.branches, item => [item.address, item.hours]) + '</div>';
+    cards(site.labels.offers, site.offers, item => [item.description, item.discount + ' % de descuento']) +
+    cards(site.labels.branches, site.branches, item => [item.address, item.hours]) + '</div>';
 }
 
 function websiteSettings(business) {
   const settings = { ...websiteDefaults, ...business.website };
+  const labels = moduleLabels(business);
   const publication = settings.key ? location.origin + '/api/public/website/' + encodeURIComponent(settings.key) : '';
+  const embed = publication && capabilities.embed ? '<script src="' + location.origin + '/embed.js" data-catalogo="' + settings.key + '"></script>' : '';
   const toggles = [
-    ['catalog', 'Catálogo activo'], ['offers', 'Promociones activas'],
-    ['branches', 'Sedes activas, con dirección y horario'], ['customFields', 'Campos personalizados del catálogo'],
+    ['catalog', labels.catalog], ['offers', labels.offers], ['branches', labels.branches],
+    ['customFields', 'Campos personalizados del catálogo'],
   ];
-  return pageTitle('Conectar sitio web', 'Prepara el contenido que verá el cliente en su página.') +
+  return pageTitle('Conectar sitio web', 'Revisa tu catálogo y comparte el enlace con quien administra tu página.') +
     '<form id="website-form"><section class="card settings-card"><h2>Contenido y presentación</h2>' +
     '<div class="fields">' + input('Título público', 'headline', settings.headline, 'maxlength="90" placeholder="Nombre del negocio"') +
     input('Descripción pública', 'intro', settings.intro, 'maxlength="280"') +
@@ -210,20 +257,22 @@ function websiteSettings(business) {
     '<p>El logo y el color se toman de <a class="text-action" href="#settings">Configuración</a>.</p><div class="checks">' +
     toggles.map(([key, label]) => '<label><input type="checkbox" name="' + key + '"' +
       (settings[key] ? ' checked' : '') + '> ' + esc(label) + '</label>').join('') + '</div>' +
-    (demo ? '' : '<div class="checks"><label><input type="checkbox" name="publish"' + (publication ? ' checked' : '') +
-      '> Publicar catálogo en una URL accesible desde cualquier sitio</label></div>') +
-    '<div class="website-actions"><button class="primary">Guardar apariencia</button></div></section></form>' +
-    '<section class="card settings-card"><h2>Conexión con la página del cliente</h2>' +
-    (demo ? '<p>Descarga el catálogo público en JSON e intégralo como archivo en la web del cliente. Cada descarga refleja los datos guardados en este navegador.</p>' :
-      publication ? '<p>La web del cliente puede leer esta URL. El contenido se actualiza al guardar cambios en Oficio.</p>' +
-        '<pre class="integration-code"><code>' + esc(publication) + '</code></pre>' +
-        (hosted ? '<p>Para insertar el catálogo, pega este bloque HTML en la página del cliente.</p><pre class="integration-code"><code>' +
-          esc('<script src="' + location.origin + '/embed.js" data-catalogo="' + settings.key + '"></script>') + '</code></pre>' : '') +
-        '<p>Desactiva la publicación para revocar esta URL.</p>' :
-        '<p>Activa la publicación y guarda para obtener una URL de lectura. Los datos públicos se pueden consultar sin iniciar sesión.</p>') +
-    '<button class="subtle" type="button" id="download-website">Descargar catálogo público (JSON)</button></section>' +
-    '<section class="card settings-card"><h2 class="preview-label">Vista previa del sitio</h2>' +
-    '<div id="website-preview">' + websitePreview(publicWebsite(business, settings)) + '</div></section>';
+    (capabilities.publish ? '<div class="website-publish"><label><input type="checkbox" name="publish"' + (publication ? ' checked' : '') +
+      '> Publicar catálogo web</label><p>Cualquier persona con el enlace podrá ver los registros activos que selecciones.</p></div>' : '') +
+    '<div class="website-actions"><button class="primary">Guardar cambios del sitio</button></div></section></form>' +
+    '<section class="card settings-card website-block"><h2 class="preview-label">Vista previa del sitio</h2>' +
+    '<div id="website-preview">' + websitePreview(publicWebsite(business, settings)) + '</div></section>' +
+    '<section class="card settings-card website-block"><div class="integration-heading"><h2>Conexión con la web</h2>' +
+    '<span class="pill ' + (publication ? 'active">Publicado' : capabilities.publish ? 'inactive">Sin publicar' : 'inactive">Demostración') + '</span></div>' +
+    (!capabilities.publish ? '<p>Puedes descargar un archivo JSON con los cambios guardados en este navegador.</p>' :
+      publication ? '<p>Copia el enlace para conectarlo con la web. Una vez conectado, los datos se actualizan al guardar en Oficio.</p>' +
+        '<pre class="integration-code"><code id="publication-url">' + esc(publication) + '</code></pre>' +
+        '<button class="primary" type="button" data-copy-website="publication-url">Copiar enlace</button>' +
+        (embed ? '<details class="embed-details"><summary>Código para insertar en una página HTML</summary><pre class="integration-code"><code id="publication-embed">' + esc(embed) + '</code></pre>' +
+          '<button class="subtle" type="button" data-copy-website="publication-embed">Copiar código</button></details>' : '') +
+        '<p>Para revocar el enlace, desmarca «Publicar catálogo web» y guarda los cambios.</p>' :
+        '<p>Marca «Publicar catálogo web» y guarda los cambios para generar el enlace.</p>') +
+    '<button class="subtle" type="button" id="download-website">Descargar catálogo (JSON)</button></section>';
 }
 
 function websiteForm(values) {
@@ -242,8 +291,46 @@ function downloadJson(data, name) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function renderNavigation(allowed, labels) {
+  const desktop = {
+    ...labels,
+    catalog: ['Productos', 'Catálogo'].includes(labels.catalog) ? 'Catálogo y precios' : labels.catalog,
+    branches: labels.branches === 'Sedes' ? 'Sedes y horarios' : labels.branches,
+  };
+  const mobile = { home: 'Resumen', catalog: labels.catalog === 'Productos' ? 'Catálogo' : labels.catalog,
+    branches: labels.branches, settings: 'Config.' };
+  const link = (key, label) => '<a href="#' + (key === 'home' ? 'inicio' : key) + '" aria-label="' + esc(desktop[key]) + '"' +
+    (key === section ? ' aria-current="page"' : '') + '><span aria-hidden="true">' + symbols[key] + '</span>' +
+    '<span class="nav-label">' + esc(label) + '</span></a>';
+  $('#nav').innerHTML = allowed.map(key => link(key, desktop[key])).join('');
+  const extra = allowed.filter(key => !Object.hasOwn(mobile, key));
+  $('#mobile-nav').hidden = false;
+  $('#mobile-nav').innerHTML = allowed.filter(key => Object.hasOwn(mobile, key)).map(key => link(key, mobile[key])).join('') +
+    (extra.length ? '<details class="more-nav"><summary' + (extra.includes(section) ? ' class="more-current"' : '') +
+      '><span aria-hidden="true">⋯</span><span>Más</span></summary><div>' +
+      extra.map(key => link(key, desktop[key])).join('') + '</div></details>' : '');
+}
+
 function render() {
-  if (!role && hosted) {
+  ({ role } = store);
+  const subscription = role ? store.subscription : null;
+  const readOnly = subscriptionReadOnly();
+  const badge = $('#subscription-badge');
+  badge.hidden = !subscription;
+  $('#sidebar-plan').hidden = !subscription;
+  $('#mobile-nav').hidden = true;
+  if (subscription) {
+    const plan = 'Plan ' + planLabels[subscription.plan];
+    const state = subscriptionStates[subscription.state];
+    badge.textContent = plan + ' · ' + state;
+    $('#sidebar-plan-label').textContent = plan;
+    $('#sidebar-plan-state').textContent = state;
+    $('#sidebar-plan-state').className = 'pill ' + (readOnly ? 'inactive' : 'active');
+    badge.classList.toggle('active', !readOnly);
+    badge.classList.toggle('inactive', readOnly);
+  }
+  $('#subscription-notice').hidden = !readOnly;
+  if (!role && capabilities.emailAuth) {
     $('.shell').classList.add('signed-out');
     const reset = authMode === 'reset';
     const confirm = authMode === 'confirm';
@@ -271,68 +358,172 @@ function render() {
   }
   $('.shell').classList.remove('signed-out');
   const business = current();
-  if (hosted && !business) {
+  const { businesses } = store;
+  const multipleBusinesses = businesses.length > 1;
+  $('#business-picker').hidden = !multipleBusinesses;
+  $('#business-name').hidden = !business || multipleBusinesses;
+  $('#business-name').textContent = business?.name ?? '';
+  if (!business) {
     $('#business').innerHTML = '';
     $('#nav').innerHTML = '';
     $('#create-business').hidden = false;
     $('#download-business').hidden = true;
     $('#logout').hidden = false;
     $('#mode').textContent = 'Cuenta de Oficio';
-    main.innerHTML = pageTitle('Configura tu negocio', 'Crea tu espacio para guardar tus datos y conectar tu catálogo.');
+    $('#breadcrumb-business').textContent = 'Oficio';
+    $('#breadcrumb-section').textContent = 'Nuevo negocio';
+    $('#avatar').textContent = 'O';
+    main.innerHTML = pageTitle('Configura tu negocio', 'Crea tu espacio para guardar tus datos y conectar tu catálogo.') +
+      '<section class="card collection-empty"><h2>Crea tu negocio</h2><p>Empieza desde cero o elige una plantilla que puedas adaptar a tu actividad.</p>' +
+      '<button class="primary" type="button" data-create-business>Crear negocio</button></section>';
     return;
   }
-  if (hosted) role = business.accessRole;
   const labels = { home: 'Resumen', ...moduleLabels(business), settings: 'Configuración', website: 'Conectar sitio web' };
   const allowed = ['home', ...moduleKeys.filter(key => business.modules[key]), ...(access(role, 'settings') ? ['settings', 'website'] : [])];
   if (!allowed.includes(section)) section = 'home';
   document.documentElement.style.setProperty('--accent', business.color);
-  $('#business').innerHTML = businesses.map(item =>
-    '<option value="' + esc(item.id) + '"' + (business.id === item.id ? ' selected' : '') + '>' + esc(item.name) + '</option>').join('');
-  $('#nav').innerHTML = allowed.map(key => {
-    const hash = key === 'home' ? 'inicio' : key;
-    return '<a href="#' + hash + '"' + (key === section ? ' aria-current="page"' : '') + '><span aria-hidden="true">' +
-      symbols[key] + '</span><span class="nav-label">' + esc(labels[key]) + '</span></a>';
-  }).join('');
+  $('#business').innerHTML = multipleBusinesses ? businesses.map(item =>
+    '<option value="' + esc(item.id) + '"' + (business.id === item.id ? ' selected' : '') + '>' + esc(item.name) + '</option>').join('') : '';
+  renderNavigation(allowed, labels);
   $('#breadcrumb-business').textContent = business.name;
   $('#breadcrumb-section').textContent = labels[section];
   $('#avatar').textContent = initials(business.name);
-  $('#mode').textContent = demo ? 'Modo demostración' : role === 'admin' ? 'Administrador' : role === 'editor' ? 'Editor' : 'Solo lectura';
-  $('#logout').hidden = demo;
-  $('#create-business').hidden = !hosted && !demo && role !== 'admin';
+  $('#mode').textContent = store.modeLabel;
+  $('#logout').hidden = !capabilities.logout;
+  $('#create-business').hidden = !store.canCreateBusiness;
   $('#download-business').hidden = role !== 'admin';
   main.innerHTML = section === 'home' ? summary(business, labels) : section === 'settings' ? settings(business) :
     section === 'website' ? websiteSettings(business) : collection(business, section, labels[section]);
+  if (section === 'settings') updateSettingsPreview($('#settings-form'), true);
+  if ($('#business-qr')) drawQr($('#business-qr'), business.siteUrl);
+  if (readOnly) {
+    for (const control of main.querySelectorAll('#settings-form :is(input, select, textarea, button), #website-form :is(input, select, textarea, button)')) {
+      control.disabled = true;
+    }
+  }
 }
 
 function openBusinessForm() {
-  editor.innerHTML = '<form id="entry-form"><div class="dialog-header"><h2>Crear negocio</h2>' +
+  editor.innerHTML = '<form id="entry-form" class="new-business-form" novalidate><div class="dialog-header"><h2>Crear negocio</h2>' +
     '<button type="button" class="subtle" data-close aria-label="Cerrar">✕</button></div>' +
-    input('Nombre del negocio', 'name', '', 'required maxlength="90" autofocus') +
-    '<label class="field">Plantilla<select name="template"><option value="tienda">Tienda</option>' +
-    '<option value="servicios">Servicios</option><option value="taller">Taller mecánico</option>' +
-    '<option value="blanco">Espacio en blanco</option></select></label>' +
+    input('Nombre del negocio', 'name', '', 'required maxlength="90" autofocus placeholder="Por ejemplo, Estudio Norte" aria-describedby="dialog-notice"') +
+    '<fieldset class="template-options"><legend>¿Cómo quieres empezar?</legend>' + templateOptions.map((option, index) =>
+      '<label><input type="radio" name="template" value="' + option.value + '"' + (index === 0 ? ' checked' : '') + '>' +
+      '<span><strong>' + option.label + '</strong><small>' + option.detail + '</small></span></label>').join('') + '</fieldset>' +
     '<div id="dialog-notice" role="status"></div><div class="dialog-actions"><button class="primary">Crear negocio</button></div></form>';
   editor.dataset.mode = 'business';
   editor.showModal();
 }
 
-async function createBusiness(form) {
-  await saveForm(form, async values => {
-    const name = String(values.get('name')).trim();
-    const template = String(values.get('template'));
-    if (!name) throw new Error('Escribe el nombre del negocio.');
-    if (businesses.length >= 20) throw new Error('Puedes tener hasta 20 espacios de trabajo.');
-    const business = demo ? newBusiness(crypto.randomUUID(), name, template) :
-      await api('business', { method: 'POST', body: JSON.stringify({ name, template }) });
-    businesses = [...businesses, business];
-    activeId = business.id;
-    if (hosted) role = business.accessRole;
-    const persisted = !demo || saveDemo(businesses);
+function openCsv() {
+  const business = current();
+  reviewedCsv = null;
+  editor.dataset.mode = 'csv';
+  editor.dataset.businessId = business.id;
+  editor.dataset.version = business.version ?? '';
+  editor.classList.add('wide-dialog');
+  editor.innerHTML = '<form id="entry-form" class="csv-form"><div class="dialog-header"><h2>Importar catálogo CSV</h2>' +
+    '<button type="button" class="subtle" data-close aria-label="Cerrar">×</button></div>' +
+    '<p>Agrega ítems al catálogo de ' + esc(business.name) + '. Revisa las filas antes de importar.</p>' +
+    '<label class="field">Archivo CSV<input id="csv-file" type="file" accept=".csv,text/csv"></label>' +
+    '<label class="field">O pega las filas<textarea id="csv-text" rows="5" spellcheck="false" ' +
+    'placeholder="nombre,categoria,precio,estado&#10;Consulta,Servicios,45000,activo"></textarea></label>' +
+    '<p class="field-help">Usa precios enteros en pesos y el estado activo o inactivo.</p>' +
+    '<div id="csv-preview" hidden></div><div id="dialog-notice" role="status"></div>' +
+    '<div class="dialog-actions"><button type="button" class="subtle" id="review-csv">Previsualizar</button>' +
+    '<button type="submit" class="primary" id="confirm-csv" disabled>Importar ítems</button></div></form>';
+  editor.showModal();
+}
+
+function resetCsvPreview() {
+  reviewedCsv = null;
+  $('#csv-preview').hidden = true;
+  $('#confirm-csv').disabled = true;
+  $('#dialog-notice').textContent = '';
+}
+
+function previewCsv() {
+  resetCsvPreview();
+  const source = $('#csv-text').value;
+  try {
+    const rows = parseCatalogCsv(source);
+    if (current().catalog.length + rows.length > 500) throw new Error('El catálogo admite hasta 500 registros en total.');
+    const visibleRows = rows.slice(0, 15);
+    $('#csv-preview').innerHTML = '<h3>' + rows.length + (rows.length === 1 ? ' ítem listo para importar' : ' ítems listos para importar') + '</h3>' +
+      (visibleRows.length < rows.length ? '<p>Se muestran las primeras ' + visibleRows.length + ' filas del lote.</p>' : '') +
+      rowTable(current(), 'catalog', visibleRows, false);
+    $('#csv-preview').hidden = false;
+    $('#confirm-csv').disabled = false;
+    reviewedCsv = source;
+  } catch (error) { notice(error.message, true); }
+}
+
+async function confirmCsv(form) {
+  if (reviewedCsv === null || reviewedCsv !== $('#csv-text').value) {
+    notice('Previsualiza las filas antes de importarlas.', true);
+    return;
+  }
+  await saveForm(form, async () => {
+    const { count, persisted } = await store.importCatalog(reviewedCsv, editor.dataset.businessId, Number(editor.dataset.version));
     editor.close();
-    location.hash = 'settings';
+    render();
+    const result = count === 1 ? 'Se importó 1 ítem.' : 'Se importaron ' + count + ' ítems.';
+    notice(result + (persisted ? '' : ' Los cambios están disponibles durante esta visita.'));
+  });
+}
+
+function downloadQr() {
+  const canvas = $('#business-qr');
+  const name = current().name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  canvas.toBlob(blob => {
+    if (!blob) { notice('No se pudo descargar el QR. Vuelve a intentarlo.'); return; }
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = (name || 'oficio') + '-qr.png';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, 'image/png');
+}
+
+async function createBusiness(form) {
+  const values = new FormData(form);
+  const name = String(values.get('name') ?? '').trim();
+  const template = values.get('template');
+  const [issue] = Object.entries(businessDraftIssues(name, template));
+  if (issue) {
+    const [field, message] = issue;
+    const control = form.querySelector('[name="' + field + '"]');
+    control.setAttribute('aria-invalid', 'true');
+    control.focus();
+    notice(message, true);
+    return;
+  }
+  await saveForm(form, async () => {
+    const persisted = await store.createBusiness(name, template);
+    editor.close();
+    location.hash = 'inicio';
     navigate();
     notice(persisted ? 'Negocio creado. Ya puedes personalizarlo.' : 'Negocio creado para esta visita.');
   });
+}
+
+async function copyBusinessSummary() {
+  const summary = store.shareText();
+  if (!summary) return;
+  try {
+    await navigator.clipboard.writeText(summary);
+    notice('Resumen copiado. Ya puedes pegarlo en WhatsApp.');
+  } catch {
+    editor.innerHTML = '<section class="share-dialog"><div class="dialog-header"><h2>Resumen para WhatsApp</h2>' +
+      '<button type="button" class="subtle" data-close aria-label="Cerrar">×</button></div>' +
+      '<label class="field">Selecciona y copia el texto<textarea rows="7" readonly autofocus></textarea></label></section>';
+    editor.dataset.mode = 'share';
+    const field = editor.querySelector('textarea');
+    field.value = summary;
+    editor.showModal();
+    field.select();
+  }
 }
 
 $('#create-business').addEventListener('click', openBusinessForm);
@@ -366,27 +557,46 @@ function showEditor(id) {
     '<div class="dialog-actions">' + (item ? '<button type="button" class="danger" data-delete>Eliminar</button>' : '') +
     '<button class="primary">Guardar registro</button></div></form>';
   editor.dataset.id = id;
+  editor.dataset.businessId = business.id;
+  editor.dataset.section = key;
   editor.dataset.version = business.version ?? '';
   editor.showModal();
 }
 
 async function saveForm(form, action) {
-  const buttons = [...form.querySelectorAll('button')];
-  if (form.dataset.saving) return;
+  if (saving) return;
+  const buttons = [...form.querySelectorAll('button:not(:disabled)')];
+  saving = true;
   form.dataset.saving = 'true';
+  form.setAttribute('aria-busy', 'true');
   for (const button of buttons) button.disabled = true;
   try { await action(new FormData(form)); }
-  catch (error) { notice(error.message); }
+  catch (error) { reportError(error); }
   finally {
+    saving = false;
     delete form.dataset.saving;
+    form.removeAttribute('aria-busy');
     for (const button of buttons) button.disabled = false;
   }
+}
+
+function reportError(error) {
+  if (error.status === 401 && role && !store.role) {
+    if (editor.open) editor.close();
+    render();
+  }
+  if (error.status === 403 && error.message === inactiveSubscription) {
+    if (editor.open) editor.close();
+    render();
+  }
+  notice(error.message, error.status === 401 || error.status === 409);
 }
 
 async function updateCollection(form, deleting = false) {
   await saveForm(form, async values => {
     const business = current();
-    const key = section;
+    const key = editor.dataset.section;
+    if (!business || business.id !== editor.dataset.businessId) throw new Error('Vuelve a seleccionar el negocio antes de guardar.');
     const id = editor.dataset.id;
     const name = String(values.get('name')).trim();
     if (!deleting && !name) throw new Error('Escribe el nombre del registro.');
@@ -400,7 +610,7 @@ async function updateCollection(form, deleting = false) {
     const records = deleting ? business[key].filter(entry => entry.id !== id) :
       id ? business[key].map(entry => entry.id === id ? item : entry) : [...business[key], item];
     if (records.length > 500) throw new Error('Este módulo admite hasta 500 registros.');
-    const persisted = await save({ ...business, [key]: records }, key, Number(editor.dataset.version));
+    const persisted = await store.saveBusiness({ ...business, [key]: records }, key, Number(editor.dataset.version));
     editor.close();
     render();
     notice(persisted ? (deleting ? 'Registro eliminado.' : 'Registro guardado.') : 'Cambio aplicado durante esta visita.');
@@ -415,13 +625,17 @@ function navigate() {
 }
 
 $('#business').addEventListener('change', event => {
-  activeId = event.target.value;
-  if (demo) saveDemo(businesses);
+  store.selectBusiness(event.target.value);
   if (location.hash !== '#inicio') location.hash = 'inicio';
   else navigate();
 });
 
 main.addEventListener('input', event => {
+  const settingsForm = event.target.closest('#settings-form');
+  if (settingsForm) {
+    updateSettingsPreview(settingsForm);
+    return;
+  }
   const webForm = event.target.closest('#website-form');
   if (webForm) {
     $('#website-preview').innerHTML = websitePreview(publicWebsite(current(), websiteForm(new FormData(webForm))));
@@ -435,9 +649,51 @@ main.addEventListener('input', event => {
   $('#results').replaceChildren(...template.content.querySelector('#results').childNodes);
 });
 
-main.addEventListener('click', event => {
+main.addEventListener('change', event => {
+  if (event.target.matches('#settings-form input[name="logo"]')) updateSettingsPreview($('#settings-form'), true);
+});
+
+main.addEventListener('load', event => {
+  const logo = event.target;
+  if (!logo.matches?.('[data-business-logo]')) return;
+  logo.hidden = false;
+  if (logo.nextElementSibling?.matches('.hero-logo-fallback')) logo.nextElementSibling.hidden = true;
+}, true);
+
+main.addEventListener('error', event => {
+  if (event.target.matches?.('.preview-brand [data-business-logo]')) {
+    $('#logo-help').textContent = 'No se pudo cargar el logo. Revisa que el enlace abra directamente una imagen.';
+  }
+}, true);
+
+main.addEventListener('click', async event => {
+  if (event.target.closest('#download-qr')) { downloadQr(); return; }
+  if (event.target.closest('#open-csv') && !saving && access(role, 'catalog') && !subscriptionReadOnly()) { openCsv(); return; }
+  if (event.target.closest('#copy-business-summary')) {
+    await copyBusinessSummary();
+    return;
+  }
+  const color = event.target.closest('[data-brand-color]');
+  if (color) {
+    const form = color.form;
+    form.elements.color.value = color.dataset.brandColor;
+    updateSettingsPreview(form);
+    return;
+  }
+  if (event.target.closest('[data-create-business]') && store.canCreateBusiness && !current()) {
+    openBusinessForm();
+    return;
+  }
+  const copyButton = event.target.closest('[data-copy-website]');
+  if (copyButton && access(role, 'website')) {
+    try {
+      await navigator.clipboard.writeText(document.getElementById(copyButton.dataset.copyWebsite).textContent);
+      notice('Copiado al portapapeles.');
+    } catch { notice('Selecciona el texto y cópialo manualmente.'); }
+    return;
+  }
   const authButton = event.target.closest('[data-auth]');
-  if (authButton && hosted) {
+  if (authButton && capabilities.emailAuth && !saving) {
     authMode = authButton.dataset.auth;
     emailToken = null;
     render();
@@ -449,7 +705,7 @@ main.addEventListener('click', event => {
     return;
   }
   const button = event.target.closest('[data-edit]');
-  if (button && access(role, section)) showEditor(button.dataset.edit);
+  if (button && access(role, section) && !subscriptionReadOnly()) showEditor(button.dataset.edit);
 });
 
 main.addEventListener('submit', event => {
@@ -458,17 +714,15 @@ main.addEventListener('submit', event => {
   saveForm(form, async values => {
     if (form.id === 'login') {
       const credentials = Object.fromEntries(values);
-      if (hosted && authMode !== 'login') {
-        const result = await api(authMode, { method: 'POST', body: JSON.stringify({ ...credentials, token: emailToken, pkce: !!recoveryCode && authMode === 'reset' }) });
+      const operation = capabilities.emailAuth ? authMode : 'login';
+      const result = await store.authenticate(operation, credentials, { token: emailToken, pkce: !!recoveryCode && operation === 'reset' });
+      if (operation !== 'login') {
         authMode = 'login';
         emailToken = null;
         render();
         notice(result.message);
         return;
       }
-      const session = await api('login', { method: 'POST', body: JSON.stringify(credentials) });
-      ({ businesses, role } = session);
-      if (!businesses.some(item => item.id === activeId)) activeId = businesses[0]?.id;
       navigate();
       return;
     }
@@ -476,16 +730,16 @@ main.addEventListener('submit', event => {
     if (form.id === 'website-form') {
       const website = websiteForm(values);
       if (!validateWebsite(website)) throw new Error('Revisa los datos de la página.');
-      const persisted = await save({ ...business, website: { ...website, publish: values.has('publish') } }, 'website', business.version);
+      const persisted = await store.saveBusiness({ ...business, website: { ...website, publish: values.has('publish') } }, 'website');
       render();
-      notice(persisted ? 'Apariencia guardada.' : 'Cambio aplicado durante esta visita.');
+      notice(persisted ? 'Cambios del sitio guardados.' : 'Cambio aplicado durante esta visita.');
       return;
     }
-    const config = Object.fromEntries(['name', 'industry', 'email', 'phone', 'logo', 'color', 'catalogLabel', ...catalogFields]
+    const config = Object.fromEntries(businessSettings
       .map(key => [key, String(values.get(key)).trim()]));
     if (!config.name || !config.catalogLabel) throw new Error('Completa el nombre del negocio y del catálogo.');
     config.modules = Object.fromEntries(moduleKeys.map(key => [key, values.has(key)]));
-    const persisted = await save({ ...business, ...config }, 'settings', business.version);
+    const persisted = await store.saveBusiness({ ...business, ...config }, 'settings');
     render();
     notice(persisted ? 'Configuración guardada.' : 'Cambio aplicado durante esta visita.');
   });
@@ -494,30 +748,53 @@ main.addEventListener('submit', event => {
 editor.addEventListener('submit', event => {
   event.preventDefault();
   if (editor.dataset.mode === 'business') createBusiness(event.target);
+  else if (editor.dataset.mode === 'csv') confirmCsv(event.target);
   else updateCollection(event.target);
 });
+editor.addEventListener('input', event => {
+  if (editor.dataset.mode === 'csv' && event.target.id === 'csv-text') { resetCsvPreview(); return; }
+  if (editor.dataset.mode !== 'business') return;
+  const invalid = editor.querySelector('[aria-invalid="true"]');
+  if (invalid?.name !== event.target.name) return;
+  invalid.removeAttribute('aria-invalid');
+  $('#dialog-notice').textContent = '';
+});
+editor.addEventListener('change', async event => {
+  if (editor.dataset.mode !== 'csv' || event.target.id !== 'csv-file') return;
+  resetCsvPreview();
+  const file = event.target.files[0];
+  if (!file) return;
+  if (file.size > maxCsvLength) { notice('El archivo CSV debe tener menos de 512 KB.', true); return; }
+  try {
+    const source = await file.text();
+    if (editor.open && event.target.isConnected && event.target.files[0] === file) $('#csv-text').value = source;
+  } catch { if (editor.open && event.target.isConnected) notice('No se pudo leer el archivo CSV.', true); }
+});
+editor.addEventListener('close', () => editor.classList.remove('wide-dialog'));
 editor.addEventListener('cancel', event => {
   if (editor.querySelector('form')?.dataset.saving) event.preventDefault();
 });
 editor.addEventListener('click', event => {
+  if (event.target.closest('#review-csv')) previewCsv();
   if (event.target.closest('[data-close]')) editor.close();
   if (event.target.closest('[data-delete]') && confirm('¿Eliminar este registro?')) updateCollection($('#entry-form'), true);
 });
 $('#logout').addEventListener('click', async () => {
+  if (saving) return;
+  const button = $('#logout');
+  saving = true;
+  button.disabled = true;
   try {
-    await api('logout', { method: 'POST' });
-    role = '';
-    businesses = [];
+    await store.logout();
     render();
-  } catch (error) { notice(error.message); }
+  } catch (error) { reportError(error); }
+  finally {
+    saving = false;
+    button.disabled = false;
+  }
 });
 
 addEventListener('hashchange', navigate);
-if (demo) restore();
-else {
-  try {
-    const session = await api('session');
-    if (!emailToken && !expiredRecovery) ({ businesses, role } = session);
-  } catch (error) { notice(error.message); }
-}
+try { await store.load({ recoveryPending: !!emailToken || expiredRecovery }); }
+catch (error) { reportError(error); }
 navigate();

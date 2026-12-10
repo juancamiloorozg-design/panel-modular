@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { createHostedOffice } from '../server-hosted.js';
+import { createStore } from '../public/store.js';
 
 const origin = 'https://pilot.example';
 const owner = '48bac73b-76fe-42c3-a3a3-1c9909e569fd';
 const token = 'header.body.signature_with_enough_characters';
 
-test('valida el origen, usa Auth y restringe la API pública a datos publicados', async () => {
+test('valida Auth, sirve la interfaz actual y conserva la publicación y el catálogo', async t => {
   const stored = new Map();
   let lastActor;
   let recoveryChallenge;
@@ -74,6 +75,12 @@ test('valida el origen, usa Auth y restringe la API pública a datos publicados'
     });
   }
 
+  const home = await request('/');
+  assert.match(await home.text(), /name="panel-server" content="hosted"/);
+  for (const path of ['/app.js', '/store.js', '/catalog-csv.js', '/qr.js', '/oficio-favicon.svg', '/oficio-marca-clara.svg', '/oficio-marca-oscura.svg']) {
+    assert.equal((await request(path)).status, 200, path);
+  }
+
   const signup = { email: auth.email, password: 'un-password-valido' };
   assert.equal((await request('/api/login', { method: 'POST', data: signup, source: 'https://other.example' })).status, 403);
   assert.equal((await request('/api/business', { method: 'POST', data: { name: 'Taller', template: 'taller' } })).status, 401);
@@ -116,4 +123,15 @@ test('valida el origen, usa Auth y restringe la API pública a datos publicados'
   assert.equal(content.website, undefined);
   assert.equal((await request(updatePath, { method: 'PUT', cookie, data: { version: 2, data: { ...appearance, publish: false } } })).status, 200);
   assert.equal((await request(publicPath)).status, 404);
+
+  t.mock.method(globalThis, 'fetch', (path, options) => request(path.replace(/^\./, ''), {
+    cookie, method: options.method, data: options.body ? JSON.parse(options.body) : undefined,
+  }));
+  const store = createStore('hosted');
+  await store.load();
+  assert.equal(store.subscription, null);
+  assert.equal((await store.importCatalog('nombre,categoria,precio,estado\nRevisión,Servicios,45000,activo',
+    business.id, store.current().version)).count, 1);
+  await store.load();
+  assert.equal(store.current().catalog[0].value, 45000);
 });

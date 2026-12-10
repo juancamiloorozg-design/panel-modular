@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 64">
+  <g fill="#10B981" transform="translate(2 5) scale(.86)">
+    <path d="M30 6c4 0 7 1 10 2.5L31 17H18c-4.5 0-8 3.5-8 8v12L2 45C.6 42 0 39 0 35V24C0 14 8 6 18 6Z"/>
+    <path d="M47 15c2 3.5 3 7 3 11v10c0 11-8 20-20 20H19c-4 0-7-1-10-2.5l9-8.5h12c5 0 9-4 9-9V24Z"/>
+  </g>
+  <path fill="#0F172A" fill-rule="evenodd" d="M71 14c-13 0-20 7-20 19s7 19 20 19 20-7 20-19-7-19-20-19Zm0 7.5c7.5 0 11 4 11 11.5s-3.5 11.5-11 11.5-11-4-11-11.5 3.5-11.5 11-11.5ZM97 24c0-6 4-9.5 10-9.5h20v7.4h-17c-3 0-4.5 1-4.5 4v3.5h19v7.4h-19v14.7H97Zm37-9.5h9v37h-9Zm46 0v7.4h-12c-8 0-12 3.8-12 11.1s4 11.1 12 11.1h12v7.4h-13c-13 0-20-7-20-18.5s7-18.5 20-18.5Zm6 0h9v37h-9Zm34-.5c-13 0-20 7-20 19s7 19 20 19 20-7 20-19-7-19-20-19Zm0 7.5c7.5 0 11 4 11 11.5s-3.5 11.5-11 11.5-11-4-11-11.5 3.5-11.5 11-11.5Z"/>
+  <text x="258" y="40" fill="#047857" font-family="Arial, sans-serif" font-size="23" font-weight="700" textLength="235" lengthAdjust="spacingAndGlyphs">PANEL DE NEGOCIOS</text>
+</svg>
