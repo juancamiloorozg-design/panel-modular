@@ -179,7 +179,11 @@ function settings(business) {
     ['branches', 'branchesLabel', 'Sedes', 'Ubicaciones y horarios del negocio', '⌖'],
   ];
   return pageTitle('Configuración', 'Dale a tu panel la identidad de tu negocio.') +
-    '<form id="settings-form" class="customization settings-layout"><div class="settings-stack">' +
+    '<form id="settings-form" class="customization settings-layout">' +
+    '<div class="settings-save"><div><strong>' + esc(business.name) + '</strong>' +
+    '<span data-settings-status role="status"></span></div><div class="settings-save-actions">' +
+    '<button type="button" class="subtle" data-settings-discard>Descartar</button>' +
+    '<button type="submit" class="primary">Guardar cambios</button></div></div><div class="settings-stack">' +
     (carnecolName(business.name) ? '<section class="settings-preset"><div><h2>Identidad Carnecol</h2>' +
       '<p>Aplica el logo, el rojo de marca y campos para tus cortes. Puedes editarlos antes de guardar.</p></div>' +
       '<button type="button" class="subtle" data-apply-carnecol>Aplicar identidad Carnecol</button></section>' : '') +
@@ -189,8 +193,13 @@ function settings(business) {
       input('Nombre del negocio', 'name', business.name, 'required maxlength="90"') +
       input('Tipo de negocio', 'industry', business.industry, 'maxlength="90"') +
       input('Descripción en el resumen', 'summaryText', business.summaryText, 'maxlength="160" placeholder="Una frase sobre tu negocio"') +
-      input('URL del logo', 'logo', business.logo, 'type="url" maxlength="500" pattern="https://.+" placeholder="https://…" aria-describedby="logo-help"') +
-      '</div><p class="field-help" id="logo-help" role="status">Usa el enlace directo a una imagen PNG, JPG o WebP para el logo.</p>' +
+      input('URL del logo', 'logo', business.logo, 'type="text" inputmode="url" maxlength="500" placeholder="https://… o /img/logo.png" aria-describedby="logo-help"') +
+      '</div><div class="settings-logo-row"><div class="settings-logo-thumb">' +
+      '<img data-settings-logo hidden alt="Logo del negocio" referrerpolicy="no-referrer">' +
+      '<span class="hero-logo-fallback" aria-hidden="true"></span></div>' +
+      '<div><p class="field-help" id="logo-help" role="status"></p><div class="settings-logo-actions">' +
+      '<button type="button" class="subtle" data-settings-test-logo>Probar imagen</button>' +
+      '<button type="button" class="subtle" data-settings-clear-logo>Limpiar URL</button></div></div></div>' +
       '<div class="settings-brand"><h3>Color de marca</h3><div class="settings-palette" role="group" aria-label="Colores de marca">' +
       (carnecolName(business.name) ? [[carnecolBrand.color, 'Rojo Carnecol'], ...brandPalettes] : brandPalettes)
         .map(([hex, name]) => '<button type="button" data-brand-color="' + hex +
@@ -221,12 +230,13 @@ function settings(business) {
       catalogFields.map((key, index) => input('Campo personalizado ' + (index + 1), key, business[key],
         'maxlength="90" placeholder="' + ['Ej. Unidad de venta', 'Ej. Presentación', 'Ej. Peso'][index] + '"')).join('') +
       '</div></section>' +
-    '<div class="settings-save"><button type="submit" class="primary">Guardar cambios</button></div></div>' +
+    '</div>' +
     '<section class="card settings-card customization-preview settings-section" aria-labelledby="settings-preview-title">' +
-      '<header><h2 id="settings-preview-title">Vista previa</h2><p>Revisa la portada, el menú y la ficha de producto.</p></header>' +
+      '<header class="settings-preview-heading"><h2 id="settings-preview-title">Vista previa</h2>' +
+      '<span class="settings-preview-badge" data-settings-preview-status></span></header>' +
       '<div class="settings-preview-shell"><div class="settings-preview-top"><span aria-hidden="true">▦</span> Resumen</div>' +
       '<div class="preview-brand"><div class="hero-identity">' +
-      '<img data-business-logo hidden alt="" referrerpolicy="no-referrer"><span class="hero-logo-fallback" aria-hidden="true"></span>' +
+      '<img data-settings-logo hidden alt="" referrerpolicy="no-referrer"><span class="hero-logo-fallback" aria-hidden="true"></span>' +
       '<div><small id="preview-industry" class="hero-industry"></small><strong id="preview-business-name"></strong></div></div>' +
       '<p id="preview-description" class="hero-description"></p></div>' +
       '<ul class="preview-menu" id="preview-menu" aria-label="Menú de ejemplo"></ul>' +
@@ -234,6 +244,109 @@ function settings(business) {
       '<p>' + esc(business.catalog.find(item => item.active)?.name ?? 'Ficha de ejemplo') + '</p>' +
       '<ul id="preview-catalog-fields" aria-label="Campos de la ficha"></ul></div></div>' +
     '</section></form>';
+}
+
+const settingsSnapshots = new WeakMap();
+const logoPreviews = new WeakMap();
+
+function settingsSnapshot(form) {
+  const values = new FormData(form);
+  return JSON.stringify([
+    ...businessSettings.map(key => String(values.get(key) ?? '').trim()),
+    ...moduleKeys.map(key => values.has(key)), form.elements.colorHex.value.trim().toLowerCase(),
+  ]);
+}
+
+function settingsIsDirty(form) {
+  return settingsSnapshots.get(form) !== settingsSnapshot(form);
+}
+
+function settingsLogoUrl(input) {
+  const text = input.trim();
+  if (!text) return '';
+  if (text.startsWith('//') || text.includes('\\')) return null;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(text) && !/^https:\/\//i.test(text)) return null;
+  const url = URL.parse(text, location.origin + '/');
+  return url && validLogo(url.href) && /\.(png|jpe?g|webp|gif|avif|svg)$/i.test(url.pathname) ? url.href : null;
+}
+
+function updateSettingsSaveState(form, feedback = '') {
+  const dirty = settingsIsDirty(form);
+  const busy = form.dataset.saving === 'true';
+  const mode = busy ? 'saving' : dirty ? 'draft' : 'saved';
+  if (dirty) delete form.dataset.savedFeedback;
+  else if (feedback) form.dataset.savedFeedback = feedback;
+  const save = form.querySelector('[type="submit"]');
+  const pendingLogo = logoPreviews.get(form)?.state === 'loading' &&
+    form.elements.logo.value.trim() !== form.elements.logo.defaultValue.trim();
+  const status = form.querySelector('[data-settings-status]');
+  const previewStatus = form.querySelector('[data-settings-preview-status]');
+  status.dataset.state = mode;
+  status.textContent = (mode === 'saved' && form.dataset.savedFeedback) || { saving: 'Guardando configuración…', draft: 'Cambios sin guardar', saved: 'Sin cambios pendientes' }[mode];
+  previewStatus.dataset.state = mode;
+  previewStatus.textContent = dirty ? 'Borrador' : 'Guardado';
+  save.textContent = busy ? 'Guardando…' : 'Guardar cambios';
+  save.disabled = busy || !dirty || pendingLogo || subscriptionReadOnly();
+  form.querySelector('[data-settings-discard]').disabled = busy || !dirty || subscriptionReadOnly();
+}
+
+function showSettingsLogo(form, state) {
+  const preview = logoPreviews.get(form);
+  if (!preview) return;
+  preview.state = state;
+  const input = form.elements.logo;
+  const changed = input.value.trim() !== input.defaultValue.trim();
+  input.setCustomValidity(changed && ['invalid', 'failed'].includes(state) ?
+    'Corrige el enlace del logo o pulsa Limpiar URL.' : '');
+  const sourceReady = state === 'ready';
+  for (const image of form.querySelectorAll('[data-settings-logo]')) {
+    image.hidden = !sourceReady;
+    image.nextElementSibling.hidden = sourceReady;
+  }
+  const help = form.querySelector('#logo-help');
+  help.dataset.state = state;
+  help.textContent = {
+    empty: 'Se muestra la inicial del negocio.',
+    invalid: 'Usa un enlace directo a una imagen PNG, JPG, WebP, GIF, AVIF o SVG. Las imágenes externas deben usar HTTPS.',
+    loading: 'Cargando la imagen…',
+    failed: 'No se pudo cargar la imagen. La vista previa muestra la inicial. Puedes corregir el enlace o limpiarlo.',
+    ready: 'Imagen cargada.',
+  }[state];
+  updateSettingsSaveState(form);
+}
+
+function refreshSettingsLogo(form, force = false) {
+  const input = form.elements.logo;
+  const source = settingsLogoUrl(input.value);
+  const previous = logoPreviews.get(form);
+  if (!force && previous && previous.value === input.value.trim()) return;
+  clearTimeout(previous?.timer);
+  const request = { value: input.value.trim() };
+  logoPreviews.set(form, request);
+  const images = [...form.querySelectorAll('[data-settings-logo]')];
+  for (const image of images) image.removeAttribute('src');
+  if (!source) {
+    showSettingsLogo(form, source === '' ? 'empty' : 'invalid');
+    return;
+  }
+
+  showSettingsLogo(form, 'loading');
+  const probe = new Image();
+  probe.referrerPolicy = 'no-referrer';
+  const target = new URL(source);
+  if (force) target.searchParams.set('oficio-logo-preview', Date.now().toString(36));
+  function finish(state) {
+    if (logoPreviews.get(form) !== request || request.state !== 'loading' || !form.isConnected) return;
+    clearTimeout(request.timer);
+    if (state === 'ready') {
+      for (const image of images) image.src = target.href;
+    }
+    showSettingsLogo(form, state);
+  }
+  request.timer = setTimeout(() => finish('failed'), 8000);
+  probe.onload = () => finish(probe.naturalWidth ? 'ready' : 'failed');
+  probe.onerror = () => finish('failed');
+  probe.src = target.href;
 }
 
 function updateSettingsPreview(form, refreshLogo = false) {
@@ -249,29 +362,18 @@ function updateSettingsPreview(form, refreshLogo = false) {
   $('#preview-business-name').textContent = name;
   $('#preview-industry').textContent = values.industry.trim();
   $('#preview-description').textContent = values.summaryText.trim() || defaultSummary;
-  preview.querySelector('.hero-logo-fallback').textContent = initials(name);
+  for (const fallback of form.querySelectorAll('.hero-logo-fallback')) fallback.textContent = initials(name);
   for (const swatch of form.querySelectorAll('[data-brand-color]')) {
     swatch.setAttribute('aria-pressed', String(swatch.dataset.brandColor.toLowerCase() === values.color.toLowerCase()));
-  }
-  if (refreshLogo) {
-    const logo = preview.querySelector('[data-business-logo]');
-    const source = values.logo.trim();
-    logo.hidden = true;
-    logo.nextElementSibling.hidden = false;
-    const logoHelp = $('#logo-help');
-    logoHelp.textContent = 'Usa el enlace directo a una imagen PNG, JPG o WebP para el logo.';
-    if (!validLogo(source)) logo.removeAttribute('src');
-    else if (logo.getAttribute('src') !== source) logo.setAttribute('src', source);
-    else if (logo.complete && logo.naturalWidth > 0) {
-      logo.hidden = false;
-      logo.nextElementSibling.hidden = true;
-    } else if (logo.complete) logoHelp.textContent = 'No se pudo cargar el logo. Revisa que el enlace abra directamente una imagen.';
   }
   const labels = moduleLabels(Object.fromEntries(['catalogLabel', 'offersLabel', 'branchesLabel'].map(key => [key, values[key].trim()])));
   $('#preview-catalog-label').textContent = labels.catalog;
   $('#preview-menu').innerHTML = ['Resumen', ...moduleKeys.filter(key => values[key]).map(key => labels[key]), 'Configuración', 'Conectar sitio web']
     .map(label => '<li>' + esc(label) + '</li>').join('');
+  if (refreshLogo) refreshSettingsLogo(form);
+  updateSettingsSaveState(form);
 }
+
 
 function websitePreview(site) {
   function cards(title, rows, details) {
@@ -446,7 +548,11 @@ function render() {
   $('#download-business').hidden = role !== 'admin';
   main.innerHTML = section === 'home' ? summary(business, labels) : section === 'settings' ? settings(business) :
     section === 'website' ? websiteSettings(business) : collection(business, section, labels[section]);
-  if (section === 'settings') updateSettingsPreview($('#settings-form'), true);
+  if (section === 'settings') {
+    const form = $('#settings-form');
+    settingsSnapshots.set(form, settingsSnapshot(form));
+    updateSettingsPreview(form, true);
+  }
   if ($('#business-qr')) drawQr($('#business-qr'), business.siteUrl);
   if (readOnly) {
     for (const control of main.querySelectorAll('#settings-form :is(input, select, textarea, button), #website-form :is(input, select, textarea, button)')) {
@@ -622,6 +728,7 @@ async function saveForm(form, action) {
   form.dataset.saving = 'true';
   form.setAttribute('aria-busy', 'true');
   for (const button of buttons) button.disabled = true;
+  if (settingsSnapshots.has(form)) updateSettingsSaveState(form);
   try { await action(new FormData(form)); }
   catch (error) { reportError(error); }
   finally {
@@ -629,6 +736,7 @@ async function saveForm(form, action) {
     delete form.dataset.saving;
     form.removeAttribute('aria-busy');
     for (const button of buttons) button.disabled = false;
+    if (form.isConnected && settingsSnapshots.has(form)) updateSettingsSaveState(form);
   }
 }
 
@@ -685,6 +793,13 @@ $('#business').addEventListener('change', event => {
 main.addEventListener('input', event => {
   const settingsForm = event.target.closest('#settings-form');
   if (settingsForm) {
+    if (event.target.name === 'logo') {
+      const prior = logoPreviews.get(settingsForm);
+      clearTimeout(prior?.timer);
+      logoPreviews.set(settingsForm, { value: null, state: 'loading',
+        timer: setTimeout(() => refreshSettingsLogo(settingsForm), 340) });
+      showSettingsLogo(settingsForm, 'loading');
+    }
     if (event.target.name === 'color') settingsForm.elements.colorHex.value = event.target.value.toUpperCase();
     if (event.target.name === 'colorHex' && event.target.validity.valid) settingsForm.elements.color.value = event.target.value;
     updateSettingsPreview(settingsForm);
@@ -714,17 +829,27 @@ main.addEventListener('load', event => {
   if (logo.nextElementSibling?.matches('.hero-logo-fallback')) logo.nextElementSibling.hidden = true;
 }, true);
 
-main.addEventListener('error', event => {
-  if (event.target.matches?.('.preview-brand [data-business-logo]')) {
-    $('#logo-help').textContent = 'No se pudo cargar el logo. Revisa que el enlace abra directamente una imagen.';
-  }
-}, true);
-
 main.addEventListener('click', async event => {
   if (event.target.closest('#download-qr')) { downloadQr(); return; }
   if (event.target.closest('#open-csv') && !saving && access(role, 'catalog') && !subscriptionReadOnly()) { openCsv(); return; }
   if (event.target.closest('#copy-business-summary')) {
     await copyBusinessSummary();
+    return;
+  }
+  const settingsAction = event.target.closest('[data-settings-discard], [data-settings-test-logo], [data-settings-clear-logo]');
+  if (settingsAction) {
+    const form = settingsAction.form;
+    if (settingsAction.hasAttribute('data-settings-discard')) {
+      form.reset();
+      form.elements.logo.setCustomValidity('');
+      updateSettingsPreview(form, true);
+      notice('Se restauró la configuración guardada.');
+    } else if (settingsAction.hasAttribute('data-settings-clear-logo')) {
+      form.elements.logo.value = '';
+      updateSettingsPreview(form, true);
+    } else {
+      refreshSettingsLogo(form, true);
+    }
     return;
   }
   const preset = event.target.closest('[data-apply-carnecol]');
@@ -775,6 +900,7 @@ main.addEventListener('click', async event => {
 main.addEventListener('submit', event => {
   event.preventDefault();
   const form = event.target;
+  if (settingsSnapshots.has(form) && form.querySelector('[type="submit"]').disabled) return;
   saveForm(form, async values => {
     if (form.id === 'login') {
       const credentials = Object.fromEntries(values);
@@ -801,11 +927,14 @@ main.addEventListener('submit', event => {
     }
     const config = Object.fromEntries(businessSettings
       .map(key => [key, String(values.get(key)).trim()]));
+    if (config.logo) config.logo = settingsLogoUrl(config.logo) ?? config.logo;
     if (!config.name || !config.catalogLabel) throw new Error('Completa el nombre del negocio y del catálogo.');
     config.modules = Object.fromEntries(moduleKeys.map(key => [key, values.has(key)]));
     const persisted = await store.saveBusiness({ ...business, ...config }, 'settings');
     render();
-    notice(persisted ? 'Configuración guardada.' : 'Cambio aplicado durante esta visita.');
+    const message = persisted ? 'Configuración guardada' : 'Cambio aplicado durante esta visita';
+    updateSettingsSaveState($('#settings-form'), message);
+    notice(message + '.');
   });
 });
 
