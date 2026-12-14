@@ -419,3 +419,31 @@ dialog::backdrop { background: #12261d9c; }
   .settings-layout .customization-preview { position: static; grid-row: 1; }
 }
 @media (max-width: 470px) { .settings-save .primary { width: 100%; } }
+
+.settings-preset { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 15px; padding: 17px 20px; border: 1px solid #f2c1c5; border-left: 4px solid #e30613; border-radius: 12px; background: #fff5f5; }
+.settings-preset h2 { margin: 0 0 4px; font-size: 17px; }
+.settings-preset p { margin: 0; color: #6a3237; font-size: 13px; line-height: 1.45; }
+.settings-preset button { flex: none; background: white; color: #850c16; }
+.settings-color-value { display: grid; grid-template-columns: minmax(100px, .8fr) minmax(135px, 1fr); max-width: 360px; }
+.settings-color-value input[type="color"] { width: 100%; height: 38px; }
+.settings-color-value input[name="colorHex"] { font-family: ui-monospace, monospace; text-transform: uppercase; }
+.settings-hero-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+.settings-hero-option { display: grid; gap: 4px; align-content: start; position: relative; padding: 8px; border-radius: 9px; border: 1px solid var(--line); cursor: pointer; }
+.settings-hero-option:has(input:checked) { border-color: color-mix(in srgb, var(--draft-color, var(--accent)) 63%, #0f172a); box-shadow: 0 0 0 1px color-mix(in srgb, var(--draft-color, var(--accent)) 63%, #0f172a); }
+.settings-hero-option input { position: absolute; top: 11px; right: 10px; accent-color: var(--action); margin: 0; padding: 0; }
+.settings-hero-sample { height: 44px; border-radius: 5px; background: #0f172a; }
+.settings-hero-option[data-style="brand"] .settings-hero-sample, :is(.hero, .preview-brand)[data-header-style="brand"] {
+  background: linear-gradient(120deg, color-mix(in srgb, var(--draft-color, var(--accent)) 60%, #130b15), #0f172a 90%);
+  color: white;
+}
+.settings-hero-option[data-style="light"] .settings-hero-sample, :is(.hero, .preview-brand)[data-header-style="light"] { background: #fff; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line), inset 4px 0 var(--accent); }
+:is(.hero, .preview-brand)[data-header-style="brand"] :is(.hero-industry, .hero-description) { color: white; }
+:is(.hero, .preview-brand)[data-header-style="light"] :is(.hero-industry, .hero-description) { color: var(--muted); }
+.settings-hero-option strong { color: var(--ink); font-size: 12px; }
+.settings-hero-option small { color: var(--muted); font-size: 11px; line-height: 1.35; }
+.settings-preview-catalog { padding: 12px; margin: 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; overflow-wrap: anywhere; }
+.settings-preview-catalog h3, .settings-preview-catalog p { margin: 0 0 6px; font-size: 13px; }
+.settings-preview-catalog p { color: var(--muted); }
+.settings-preview-catalog ul { display: flex; flex-wrap: wrap; gap: 5px; list-style: none; margin: 0; padding: 0; }
+.settings-preview-catalog li { padding: 3px 6px; background: var(--tint); color: var(--action); border-radius: 5px; font-size: 11px; }
+@media (max-width: 570px) { .settings-preset { align-items: start; flex-direction: column; } }
