@@ -161,39 +161,62 @@ function input(label, name, value, attrs = '') {
 
 function settings(business) {
   const labels = moduleLabels(business);
-  return pageTitle('Configuración', 'Personaliza el panel de tu negocio.') +
-    '<form id="settings-form" class="customization"><div><section class="card settings-card"><h2>Identidad y contacto</h2><div class="fields">' +
+  const modules = [
+    ['catalog', 'catalogLabel', 'Catálogo', 'Productos, servicios y precios', '▤'],
+    ['offers', 'offersLabel', 'Promociones', 'Ofertas que puedes publicar', '◇'],
+    ['branches', 'branchesLabel', 'Sedes', 'Ubicaciones y horarios del negocio', '⌖'],
+  ];
+  return pageTitle('Configuración', 'Dale a tu panel la identidad de tu negocio.') +
+    '<form id="settings-form" class="customization settings-layout"><div class="settings-stack">' +
+    '<section class="card settings-card settings-section" aria-labelledby="settings-identity">' +
+      '<header><h2 id="settings-identity">Identidad y marca</h2><p>Estos cambios se reflejan en el resumen del negocio.</p></header>' +
+      '<div class="fields">' +
       input('Nombre del negocio', 'name', business.name, 'required maxlength="90"') +
       input('Tipo de negocio', 'industry', business.industry, 'maxlength="90"') +
+      input('Descripción en el resumen', 'summaryText', business.summaryText, 'maxlength="160" placeholder="Una frase sobre tu negocio"') +
+      input('URL del logo', 'logo', business.logo, 'type="url" maxlength="500" pattern="https://.+" placeholder="https://…" aria-describedby="logo-help"') +
+      '</div><p class="field-help" id="logo-help" role="status">Usa el enlace directo a una imagen PNG, JPG o WebP para el logo.</p>' +
+      '<div class="settings-brand"><h3>Color de marca</h3><div class="settings-palette" role="group" aria-label="Colores de marca">' +
+      brandPalettes.map(([hex, name]) => '<button type="button" data-brand-color="' + hex +
+        '" class="settings-swatch" style="--swatch:' + hex + '"><span aria-hidden="true"></span>' + esc(name) + '</button>').join('') +
+      '</div><div class="settings-color-value">' + input('Color personalizado', 'color', business.color, 'type="color"') +
+      '<output id="settings-color-code" aria-label="Código hexadecimal"></output></div></div></section>' +
+    '<section class="card settings-card settings-section" aria-labelledby="settings-contact">' +
+      '<header><h2 id="settings-contact">Contacto y sitio web</h2><p>Datos de contacto del negocio y enlace para el código QR.</p></header><div class="fields">' +
       input('Correo', 'email', business.email, 'type="email" maxlength="90"') +
       input('WhatsApp o teléfono', 'phone', business.phone, 'type="tel" maxlength="90"') +
       input('Sitio web del negocio', 'siteUrl', business.siteUrl, 'type="url" maxlength="500" placeholder="https://tu-negocio.com" pattern="https://.+"') +
-      input('URL HTTPS del logo', 'logo', business.logo, 'type="url" maxlength="500" pattern="https://.+"') +
-      input('Descripción en el resumen', 'summaryText', business.summaryText, 'maxlength="160" placeholder="Una frase sobre tu negocio"') +
-    '</div><p class="field-help" id="logo-help" role="status">Usa el enlace directo a una imagen PNG, JPG o WebP para el logo.</p>' +
-    '<div class="brand-colors"><div role="group" aria-label="Colores de marca">' + brandPalettes.map(([hex, name]) =>
-      '<button type="button" class="color-swatch" data-brand-color="' + hex + '" aria-label="' + name + '" title="' + name + '" style="--swatch:' + hex + '"></button>').join('') +
-    '</div>' + input('Color personalizado', 'color', business.color, 'type="color"') + '</div></section>' +
-    '<section class="card settings-card"><h2>Módulos del menú</h2><div class="module-settings">' + [
-      ['catalog', 'catalogLabel', 'Catálogo', 'Nombre del catálogo', 'required maxlength="90"'],
-      ['offers', 'offersLabel', 'Promociones', 'Nombre de promociones', 'maxlength="90"'],
-      ['branches', 'branchesLabel', 'Sedes', 'Nombre de sedes', 'maxlength="90"'],
-    ].map(([key, name, label, caption, attrs]) => '<div class="module-setting"><label class="module-toggle"><input type="checkbox" name="' + key + '"' +
-      (business.modules[key] ? ' checked' : '') + '> ' + label + '</label>' + input(caption + ' en el menú', name, labels[key], attrs) + '</div>').join('') +
-    '</div></section><section class="card settings-card"><h2>Campos del catálogo</h2><p class="field-help">Agrega detalles como duración, material o unidad de venta.</p><div class="fields">' +
-      catalogFields.map((key, index) => input('Campo personalizado ' + (index + 1), key, business[key], 'maxlength="90"')).join('') +
-    '</div></section><button class="primary">Guardar cambios</button></div>' +
-    '<section class="card settings-card customization-preview"><h2>Vista previa del panel</h2><div class="preview-brand"><div class="hero-identity">' +
-    '<img data-business-logo hidden alt="" referrerpolicy="no-referrer"><span class="hero-logo-fallback" aria-hidden="true"></span>' +
-    '<div><small id="preview-industry" class="hero-industry"></small><strong id="preview-business-name"></strong></div></div>' +
-    '<p id="preview-description" class="hero-description"></p></div>' +
-    '<ul class="preview-menu" id="preview-menu" aria-label="Menú de ejemplo"></ul></section></form>';
+      '</div></section>' +
+    '<section class="card settings-card settings-section" aria-labelledby="settings-modules">' +
+      '<header><h2 id="settings-modules">Menú del panel</h2><p>Activa los módulos que usas y cambia el nombre con el que aparecen.</p></header>' +
+      '<div class="module-settings">' + modules.map(([key, name, label, detail, icon]) =>
+        '<div class="settings-module"><label class="settings-module-title"><span class="settings-module-icon" aria-hidden="true">' + icon +
+        '</span><span><strong>' + label + '</strong><small>' + detail + '</small></span><input type="checkbox" name="' + key + '"' +
+        (business.modules[key] ? ' checked' : '') + ' aria-label="Mostrar ' + label + '"></label>' +
+        input('Nombre de ' + label.toLowerCase() + ' en el menú', name, labels[key], (key === 'catalog' ? 'required ' : '') + 'maxlength="90"') + '</div>').join('') +
+      '</div></section>' +
+    '<section class="card settings-card settings-section" aria-labelledby="settings-fields">' +
+      '<header><h2 id="settings-fields">Campos del catálogo</h2><p>Define detalles para tus fichas. Deja en blanco los campos que no uses.</p></header><div class="fields">' +
+      catalogFields.map((key, index) => input('Campo personalizado ' + (index + 1), key, business[key],
+        'maxlength="90" placeholder="' + ['Ej. Unidad de venta', 'Ej. Presentación', 'Ej. Peso'][index] + '"')).join('') +
+      '</div></section>' +
+    '<div class="settings-save"><button type="submit" class="primary">Guardar cambios</button></div></div>' +
+    '<section class="card settings-card customization-preview settings-section" aria-labelledby="settings-preview-title">' +
+      '<header><h2 id="settings-preview-title">Vista previa</h2><p>Así se verá tu panel con los cambios.</p></header>' +
+      '<div class="settings-preview-shell"><div class="settings-preview-top"><span aria-hidden="true">▦</span> Resumen</div>' +
+      '<div class="preview-brand"><div class="hero-identity">' +
+      '<img data-business-logo hidden alt="" referrerpolicy="no-referrer"><span class="hero-logo-fallback" aria-hidden="true"></span>' +
+      '<div><small id="preview-industry" class="hero-industry"></small><strong id="preview-business-name"></strong></div></div>' +
+      '<p id="preview-description" class="hero-description"></p></div>' +
+      '<ul class="preview-menu" id="preview-menu" aria-label="Menú de ejemplo"></ul></div>' +
+    '</section></form>';
 }
 
 function updateSettingsPreview(form, refreshLogo = false) {
   const values = Object.fromEntries(new FormData(form));
   const preview = form.querySelector('.customization-preview');
   preview.style.setProperty('--accent', values.color);
+  $('#settings-color-code').textContent = values.color.toUpperCase();
   const name = values.name.trim() || 'Tu negocio';
   $('#preview-business-name').textContent = name;
   $('#preview-industry').textContent = values.industry.trim();
