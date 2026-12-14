@@ -447,3 +447,25 @@ dialog::backdrop { background: #12261d9c; }
 .settings-preview-catalog ul { display: flex; flex-wrap: wrap; gap: 5px; list-style: none; margin: 0; padding: 0; }
 .settings-preview-catalog li { padding: 3px 6px; background: var(--tint); color: var(--action); border-radius: 5px; font-size: 11px; }
 @media (max-width: 570px) { .settings-preset { align-items: start; flex-direction: column; } }
+
+.settings-layout .settings-save { position: sticky; top: 0; z-index: 5; grid-area: 1 / 1 / 2 / -1; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 15px; border: 1px solid var(--line); border-radius: 11px; background: white; box-shadow: 0 9px 24px #0f172a12; }
+.settings-save > div:first-child { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.settings-save [data-settings-status] { color: var(--muted); font-size: 12px; }
+.settings-save [data-settings-status][data-state="draft"] { font-weight: 700; color: #92400e; }
+.settings-save [type="submit"]:disabled { cursor: default; }
+.settings-save-actions, .settings-logo-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.settings-logo-row { display: grid; grid-template-columns: 65px minmax(0, 1fr); align-items: center; gap: 10px; margin-top: 12px; }
+.settings-logo-thumb { display: grid; place-items: center; padding: 4px; min-height: 58px; border-radius: 10px; border: 1px solid var(--line); }
+.settings-logo-thumb img { width: 100%; max-height: 44px; object-fit: contain; }
+.settings-logo-thumb .hero-logo-fallback { display: grid; place-items: center; min-height: 40px; width: 100%; background: var(--tint); color: var(--action); border-radius: 6px; font-weight: 750; }
+.settings-logo-row #logo-help { margin: 0 0 4px; line-height: 1.45; font-size: 13px; }
+.settings-preview-heading { display: flex; align-items: center; justify-content: space-between; gap: 9px; }
+.settings-preview-badge { color: #166534; background: #edf8f0; padding: 3px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.settings-preview-badge[data-state="draft"] { color: #92400e; background: #fff3db; }
+.settings-preview-shell .preview-brand { padding: 16px; }
+.settings-preview-shell .preview-brand strong { font-size: clamp(16px, 2.2vw, 22px); }
+.settings-preview-shell .preview-brand .hero-description { font-size: 14px; }
+.settings-preview-shell .preview-menu li, .settings-preview-catalog p { font-size: 14px; }
+.settings-preview-catalog li { font-size: 12px; }
+@media (max-width: 850px) { .settings-layout .customization-preview { grid-row: 2; } }
+@media (max-width: 470px) { .settings-layout .settings-save { flex-wrap: wrap; } .settings-save .primary { width: auto; } }
