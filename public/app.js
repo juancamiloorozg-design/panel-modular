@@ -1,4 +1,4 @@
-import { moduleKeys, moduleLabels, access, brandPalettes, businessSettings, businessDraftIssues, catalogFields, recordFields, validLogo, websiteDefaults, publicWebsite, validateWebsite, templateOptions } from './model.js?v=admin-7';
+import { moduleKeys, moduleLabels, access, brandPalettes, headerStyles, businessSettings, businessDraftIssues, catalogFields, recordFields, validLogo, websiteDefaults, publicWebsite, validateWebsite, templateOptions } from './model.js?v=settings-brand-2';
 import { createStore, inactiveSubscription } from './store.js?v=admin-7';
 import { maxCsvLength, parseCatalogCsv } from './catalog-csv.js?v=admin-7';
 import { drawQr } from './qr.js?v=admin-7';
@@ -47,6 +47,18 @@ const pageTitle = (name, description, controls = '') =>
 const recordAction = { catalog: 'Añadir al catálogo', offers: 'Añadir promoción', branches: 'Añadir sede' };
 const newRecordButton = key => '<button class="primary" type="button" data-edit="">' + recordAction[key] + '</button>';
 const defaultSummary = 'Gestiona el catálogo y la operación de tu negocio.';
+const headerStyleLabels = { classic: 'Clásica', brand: 'De marca', light: 'Clara' };
+const headerStyleDetails = { classic: 'Fondo oscuro', brand: 'Degradado con tu color', light: 'Fondo blanco' };
+const carnecolBrand = {
+  industry: 'Carnicería y tienda de alimentos',
+  color: '#e30613',
+  logo: 'https://carnecol-revision.vercel.app/img/logo-carnecol.png',
+  siteUrl: 'https://www.carnecolsas.com/',
+  summaryText: 'Administra cortes, promociones y sedes de Carnecol.',
+  headerStyle: 'brand', catalogLabel: 'Cortes', fieldLabel: 'Unidad de venta',
+  fieldTwo: 'Presentación', fieldThree: 'Código de tienda',
+};
+const carnecolName = name => name.trim().toLowerCase() === 'carnecol';
 
 function setupGuide(business, labels, keys, active) {
   const canConfigure = access(role, 'settings');
@@ -109,7 +121,7 @@ function summary(business, labels) {
       '<span class="metric-label">' + esc(label) + '</span><strong>' + esc(value) + '</strong><small>' + esc(detail) + '</small>' +
       (link ? '</a>' : '</article>');
   }).join('');
-  const hero = '<section class="hero"><div class="hero-copy"><div class="hero-identity">' +
+  const hero = '<section class="hero" data-header-style="' + esc(business.headerStyle ?? 'classic') + '"><div class="hero-copy"><div class="hero-identity">' +
     (business.logo ? '<img class="hero-logo" data-business-logo hidden src="' + esc(business.logo) + '" alt="" referrerpolicy="no-referrer">' : '') +
     '<span class="hero-logo hero-logo-fallback" aria-hidden="true">' + esc(initials(business.name)) + '</span><div>' +
     (business.industry ? '<p class="hero-industry">' + esc(business.industry) + '</p>' : '') +
@@ -168,6 +180,9 @@ function settings(business) {
   ];
   return pageTitle('Configuración', 'Dale a tu panel la identidad de tu negocio.') +
     '<form id="settings-form" class="customization settings-layout"><div class="settings-stack">' +
+    (carnecolName(business.name) ? '<section class="settings-preset"><div><h2>Identidad Carnecol</h2>' +
+      '<p>Aplica el logo, el rojo de marca y campos para tus cortes. Puedes editarlos antes de guardar.</p></div>' +
+      '<button type="button" class="subtle" data-apply-carnecol>Aplicar identidad Carnecol</button></section>' : '') +
     '<section class="card settings-card settings-section" aria-labelledby="settings-identity">' +
       '<header><h2 id="settings-identity">Identidad y marca</h2><p>Estos cambios se reflejan en el resumen del negocio.</p></header>' +
       '<div class="fields">' +
@@ -177,10 +192,16 @@ function settings(business) {
       input('URL del logo', 'logo', business.logo, 'type="url" maxlength="500" pattern="https://.+" placeholder="https://…" aria-describedby="logo-help"') +
       '</div><p class="field-help" id="logo-help" role="status">Usa el enlace directo a una imagen PNG, JPG o WebP para el logo.</p>' +
       '<div class="settings-brand"><h3>Color de marca</h3><div class="settings-palette" role="group" aria-label="Colores de marca">' +
-      brandPalettes.map(([hex, name]) => '<button type="button" data-brand-color="' + hex +
+      (carnecolName(business.name) ? [[carnecolBrand.color, 'Rojo Carnecol'], ...brandPalettes] : brandPalettes)
+        .map(([hex, name]) => '<button type="button" data-brand-color="' + hex +
         '" class="settings-swatch" style="--swatch:' + hex + '"><span aria-hidden="true"></span>' + esc(name) + '</button>').join('') +
       '</div><div class="settings-color-value">' + input('Color personalizado', 'color', business.color, 'type="color"') +
-      '<output id="settings-color-code" aria-label="Código hexadecimal"></output></div></div></section>' +
+      input('Código hexadecimal', 'colorHex', business.color.toUpperCase(), 'pattern="#[0-9a-fA-F]{6}" maxlength="7" required spellcheck="false"') +
+      '</div></div><div class="settings-brand"><h3>Estilo de portada</h3><div class="settings-hero-options" role="group" aria-label="Estilo de portada">' +
+      headerStyles.map(style => '<label class="settings-hero-option" data-style="' + style + '"><input type="radio" name="headerStyle" value="' + style + '"' +
+        ((business.headerStyle ?? 'classic') === style ? ' checked' : '') + '><span class="settings-hero-sample" aria-hidden="true"></span>' +
+        '<strong>' + headerStyleLabels[style] + '</strong><small>' + headerStyleDetails[style] + '</small></label>').join('') +
+      '</div></div></section>' +
     '<section class="card settings-card settings-section" aria-labelledby="settings-contact">' +
       '<header><h2 id="settings-contact">Contacto y sitio web</h2><p>Datos de contacto del negocio y enlace para el código QR.</p></header><div class="fields">' +
       input('Correo', 'email', business.email, 'type="email" maxlength="90"') +
@@ -202,13 +223,16 @@ function settings(business) {
       '</div></section>' +
     '<div class="settings-save"><button type="submit" class="primary">Guardar cambios</button></div></div>' +
     '<section class="card settings-card customization-preview settings-section" aria-labelledby="settings-preview-title">' +
-      '<header><h2 id="settings-preview-title">Vista previa</h2><p>Así se verá tu panel con los cambios.</p></header>' +
+      '<header><h2 id="settings-preview-title">Vista previa</h2><p>Revisa la portada, el menú y la ficha de producto.</p></header>' +
       '<div class="settings-preview-shell"><div class="settings-preview-top"><span aria-hidden="true">▦</span> Resumen</div>' +
       '<div class="preview-brand"><div class="hero-identity">' +
       '<img data-business-logo hidden alt="" referrerpolicy="no-referrer"><span class="hero-logo-fallback" aria-hidden="true"></span>' +
       '<div><small id="preview-industry" class="hero-industry"></small><strong id="preview-business-name"></strong></div></div>' +
       '<p id="preview-description" class="hero-description"></p></div>' +
-      '<ul class="preview-menu" id="preview-menu" aria-label="Menú de ejemplo"></ul></div>' +
+      '<ul class="preview-menu" id="preview-menu" aria-label="Menú de ejemplo"></ul>' +
+      '<div id="preview-catalog" class="settings-preview-catalog"><h3 id="preview-catalog-label"></h3>' +
+      '<p>' + esc(business.catalog.find(item => item.active)?.name ?? 'Ficha de ejemplo') + '</p>' +
+      '<ul id="preview-catalog-fields" aria-label="Campos de la ficha"></ul></div></div>' +
     '</section></form>';
 }
 
@@ -216,7 +240,11 @@ function updateSettingsPreview(form, refreshLogo = false) {
   const values = Object.fromEntries(new FormData(form));
   const preview = form.querySelector('.customization-preview');
   preview.style.setProperty('--accent', values.color);
-  $('#settings-color-code').textContent = values.color.toUpperCase();
+  form.style.setProperty('--draft-color', values.color);
+  preview.querySelector('.preview-brand').dataset.headerStyle = values.headerStyle;
+  $('#preview-catalog').hidden = !values.catalog;
+  $('#preview-catalog-fields').innerHTML = catalogFields.map(key => values[key].trim()).filter(Boolean)
+    .map(label => '<li>' + esc(label) + '</li>').join('');
   const name = values.name.trim() || 'Tu negocio';
   $('#preview-business-name').textContent = name;
   $('#preview-industry').textContent = values.industry.trim();
@@ -240,6 +268,7 @@ function updateSettingsPreview(form, refreshLogo = false) {
     } else if (logo.complete) logoHelp.textContent = 'No se pudo cargar el logo. Revisa que el enlace abra directamente una imagen.';
   }
   const labels = moduleLabels(Object.fromEntries(['catalogLabel', 'offersLabel', 'branchesLabel'].map(key => [key, values[key].trim()])));
+  $('#preview-catalog-label').textContent = labels.catalog;
   $('#preview-menu').innerHTML = ['Resumen', ...moduleKeys.filter(key => values[key]).map(key => labels[key]), 'Configuración', 'Conectar sitio web']
     .map(label => '<li>' + esc(label) + '</li>').join('');
 }
@@ -656,6 +685,8 @@ $('#business').addEventListener('change', event => {
 main.addEventListener('input', event => {
   const settingsForm = event.target.closest('#settings-form');
   if (settingsForm) {
+    if (event.target.name === 'color') settingsForm.elements.colorHex.value = event.target.value.toUpperCase();
+    if (event.target.name === 'colorHex' && event.target.validity.valid) settingsForm.elements.color.value = event.target.value;
     updateSettingsPreview(settingsForm);
     return;
   }
@@ -696,10 +727,20 @@ main.addEventListener('click', async event => {
     await copyBusinessSummary();
     return;
   }
+  const preset = event.target.closest('[data-apply-carnecol]');
+  if (preset) {
+    const form = preset.form;
+    for (const [key, value] of Object.entries(carnecolBrand)) form.elements[key].value = value;
+    form.elements.colorHex.value = carnecolBrand.color.toUpperCase();
+    updateSettingsPreview(form, true);
+    notice('Identidad de Carnecol aplicada a la vista previa. Guarda para usarla en el panel.');
+    return;
+  }
   const color = event.target.closest('[data-brand-color]');
   if (color) {
     const form = color.form;
     form.elements.color.value = color.dataset.brandColor;
+    form.elements.colorHex.value = color.dataset.brandColor.toUpperCase();
     updateSettingsPreview(form);
     return;
   }
