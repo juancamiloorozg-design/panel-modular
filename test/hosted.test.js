@@ -134,4 +134,12 @@ test('valida Auth, sirve la interfaz actual y conserva la publicaci√≥n y el cat√
     business.id, store.current().version)).count, 1);
   await store.load();
   assert.equal(store.current().catalog[0].value, 45000);
+  await store.saveBusiness({ ...store.current(), headerStyle: 'brand', color: '#e30613' }, 'settings');
+  await store.load();
+  assert.equal(store.current().headerStyle, 'brand');
+  assert.equal(store.current().color, '#e30613');
+  const invalidStyle = await request('/api/business/' + business.id + '/settings', {
+    method: 'PUT', cookie, data: { version: store.current().version, data: { headerStyle: 'unknown' } },
+  });
+  assert.equal(invalidStyle.status, 422);
 });
