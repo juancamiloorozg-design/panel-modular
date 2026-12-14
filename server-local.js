@@ -4,11 +4,11 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
-import { access, seed, validateBusiness, newBusiness, catalogFields, recordFields, publicWebsite, validateWebsite, websiteDefaults } from './public/model.js';
+import { access, seed, validateBusiness, newBusiness, businessSettings, recordFields, publicWebsite, validateWebsite, websiteDefaults } from './public/model.js';
 
 const derive = promisify(scrypt);
 const roles = ['admin', 'editor', 'reader'];
-const catalogSettings = ['name', 'industry', 'color', 'logo', 'email', 'phone', 'catalogLabel', ...catalogFields, 'modules'];
+const catalogSettings = [...businessSettings, 'modules'];
 const cookieName = 'panel_session';
 const lifetime = 8 * 60 * 60 * 1000;
 const idleTime = 30 * 60 * 1000;
