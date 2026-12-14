@@ -37,7 +37,7 @@ export const headerStyles = ['classic', 'brand', 'light'];
 export const catalogFields = ['fieldLabel', 'fieldTwo', 'fieldThree'];
 export const recordFields = ['extra', 'extraTwo', 'extraThree'];
 export const businessSettings = [
-  'name', 'industry', 'logo', 'color', 'summaryText', 'email', 'phone', 'siteUrl', 'headerStyle', 'catalogLabel', 'offersLabel', 'branchesLabel', ...catalogFields,
+  'name', 'industry', 'logo', 'color', 'secondaryColor', 'summaryText', 'email', 'phone', 'siteUrl', 'headerStyle', 'catalogLabel', 'offersLabel', 'branchesLabel', ...catalogFields,
 ];
 
 export function moduleLabels(business) {
@@ -98,6 +98,7 @@ export function validateBusiness(input, id) {
   const settings = ['name', 'industry', 'catalogLabel', 'fieldLabel', 'email', 'phone'];
   if (!input || !settings.every(key => str(input[key], 90)) || !input.name.trim() || !input.catalogLabel.trim()) return false;
   if (typeof input.color !== 'string' || !/^#[a-f0-9]{6}$/i.test(input.color) || input.id !== id || !str(input.logo, 500)) return false;
+  if (input.secondaryColor !== undefined && (typeof input.secondaryColor !== 'string' || !/^#[a-f0-9]{6}$/i.test(input.secondaryColor))) return false;
   const optionalLabels = ['offersLabel', 'branchesLabel', ...catalogFields.slice(1)];
   if (!/^[a-z0-9-]{1,80}$/.test(id) || !optionalLabels.every(key => str(input[key] ?? '', 90))) return false;
   if (!str(input.summaryText ?? '', 160) || !headerStyles.includes(input.headerStyle ?? 'classic')) return false;

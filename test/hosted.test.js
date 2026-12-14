@@ -18,6 +18,7 @@ test('valida Auth, sirve la interfaz actual y conserva la publicaci√≥n y el cat√
   const server = createHostedOffice({
     origin, supabaseUrl: 'https://provider.example', publicKey: 'public-for-test',
     serviceKey: 'sb_secret_for_test', pilotEmails: ['due√±o@example.com'],
+    websiteScanner: async url => ({ ok: true, detected: { name: 'Comercio de prueba', contact: { website: url } } }),
     fetcher: async (url, options) => {
       const path = url.pathname;
       const body = options.body ? JSON.parse(options.body) : {};
@@ -104,6 +105,18 @@ test('valida Auth, sirve la interfaz actual y conserva la publicaci√≥n y el cat√
   assert.equal(created.status, 201);
   assert.equal(lastActor, owner);
   const business = await created.json();
+  const scanRoute = '/api/business/' + business.id + '/scan-website';
+  const scanData = { url: 'https://comercio.example/' };
+  assert.equal((await request(scanRoute, { method: 'POST', data: scanData })).status, 401);
+  assert.equal((await request('/api/business/00000000-0000-0000-0000-000000000000/scan-website', {
+    method: 'POST', data: scanData, cookie,
+  })).status, 403);
+  const scan = await request(scanRoute, { method: 'POST', data: scanData, cookie });
+  assert.equal(scan.status, 200);
+  assert.equal((await scan.json()).detected.name, 'Comercio de prueba');
+  const preCreate = await request('/api/business/scan-website', { method: 'POST', data: scanData, cookie });
+  assert.equal(preCreate.status, 200);
+
   assert.equal((await request('/api/business/00000000-0000-0000-0000-000000000000/settings', {
     method: 'PUT', cookie, data: { version: 1, data: {} },
   })).status, 403);

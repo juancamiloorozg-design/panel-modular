@@ -62,7 +62,7 @@ function restoreDemo() {
 export function createStore(mode) {
   const demo = mode === undefined;
   const emailAuth = mode === 'hosted';
-  const capabilities = { publish: !demo, emailAuth, embed: emailAuth, logout: !demo };
+  const capabilities = { scanWebsite: !demo, publish: !demo, emailAuth, embed: emailAuth, logout: !demo };
   let businesses = [];
   let activeId;
   let sessionRole = '';
@@ -185,6 +185,10 @@ export function createStore(mode) {
   }
 
   return {
+    async scanWebsite(url, businessId) {
+      const path = businessId ? 'business/' + encodeURIComponent(businessId) + '/scan-website' : 'business/scan-website';
+      return withSession(() => request(path, { method: 'POST', data: { url } }));
+    },
     capabilities, load, authenticate, logout, selectBusiness, createBusiness, saveBusiness, importCatalog, current,
     shareText: () => role() && current() ? businessShareText(current()) : '',
     get businesses() { return businesses; },

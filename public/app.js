@@ -1,5 +1,5 @@
-import { moduleKeys, moduleLabels, access, brandPalettes, headerStyles, businessSettings, businessDraftIssues, catalogFields, recordFields, validLogo, websiteDefaults, publicWebsite, validateWebsite, templateOptions } from './model.js?v=settings-brand-2';
-import { createStore, inactiveSubscription } from './store.js?v=admin-7';
+import { moduleKeys, moduleLabels, access, brandPalettes, headerStyles, businessSettings, businessDraftIssues, catalogFields, recordFields, validLogo, websiteDefaults, publicWebsite, validateWebsite, templateOptions } from './model.js?v=site-scan-1';
+import { createStore, inactiveSubscription } from './store.js?v=site-scan-1';
 import { maxCsvLength, parseCatalogCsv } from './catalog-csv.js?v=admin-7';
 import { drawQr } from './qr.js?v=admin-7';
 
@@ -47,6 +47,29 @@ const pageTitle = (name, description, controls = '') =>
 const recordAction = { catalog: 'Añadir al catálogo', offers: 'Añadir promoción', branches: 'Añadir sede' };
 const newRecordButton = key => '<button class="primary" type="button" data-edit="">' + recordAction[key] + '</button>';
 const defaultSummary = 'Gestiona el catálogo y la operación de tu negocio.';
+const defaultSecondary = '#111827';
+const validBrandColor = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+let createdIdentityDraft;
+const scanDrafts = new WeakMap();
+
+function brandContrast(color) {
+  const channels = color.slice(1).match(/../g).map(pair => Number.parseInt(pair, 16) / 255)
+    .map(channel => channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4);
+  return .2126 * channels[0] + .7152 * channels[1] + .0722 * channels[2] > .179 ? '#000000' : '#FFFFFF';
+}
+
+function applyBrandTheme(settings) {
+  const primary = validBrandColor(settings.color) ? settings.color : '#059669';
+  const secondary = validBrandColor(settings.secondaryColor) ? settings.secondaryColor : defaultSecondary;
+  const theme = document.documentElement.style;
+  theme.setProperty('--brand-primary', primary);
+  theme.setProperty('--brand-secondary', secondary);
+  theme.setProperty('--brand-tint', 'color-mix(in srgb, ' + primary + ' 11%, white)');
+  theme.setProperty('--brand-border', 'color-mix(in srgb, ' + primary + ' 38%, #94a3b8)');
+  theme.setProperty('--brand-contrast', brandContrast(primary));
+  document.documentElement.dataset.brand = 'active';
+}
+
 const headerStyleLabels = { classic: 'Clásica', brand: 'De marca', light: 'Clara' };
 const headerStyleDetails = { classic: 'Fondo oscuro', brand: 'Degradado con tu color', light: 'Fondo blanco' };
 const carnecolBrand = {
@@ -55,7 +78,7 @@ const carnecolBrand = {
   logo: 'https://carnecol-revision.vercel.app/img/logo-carnecol.png',
   siteUrl: 'https://www.carnecolsas.com/',
   summaryText: 'Administra cortes, promociones y sedes de Carnecol.',
-  headerStyle: 'brand', catalogLabel: 'Cortes', fieldLabel: 'Unidad de venta',
+  secondaryColor: '#3b1019', headerStyle: 'brand', catalogLabel: 'Cortes', fieldLabel: 'Unidad de venta',
   fieldTwo: 'Presentación', fieldThree: 'Código de tienda',
 };
 const carnecolName = name => name.trim().toLowerCase() === 'carnecol';
@@ -171,6 +194,156 @@ function input(label, name, value, attrs = '') {
   return '<label class="field">' + esc(label) + '<input name="' + name + '" value="' + esc(value) + '" ' + attrs + '></label>';
 }
 
+function websiteImportCard() {
+  return '<section class="card settings-card settings-section website-import">' +
+    '<header><h2>Importar desde sitio web</h2></header>' +
+    '<div class="website-import-actions">' +
+    input('URL del sitio a analizar', 'scanUrl', '', 'type="text" inputmode="url" maxlength="2048" placeholder="https://tu-negocio.com"') +
+    '<button class="subtle" type="button" data-scan-website>Analizar página</button></div>' +
+    '<p data-scan-status role="status"></p><div class="website-import-result" data-scan-result hidden>' +
+    '<ul data-scan-diagnostics></ul><button class="subtle" type="button" data-scan-undo>Deshacer escaneo</button></div></section>';
+}
+
+function scanInputUrl(value) {
+  const url = URL.parse(value.trim());
+  if (!url || !['https:', 'http:'].includes(url.protocol) || url.username || url.password) {
+    throw new Error('Escribe una dirección web que empiece por https:// o http://.');
+  }
+  return url;
+}
+
+function demoIdentity(url) {
+  const domain = url.hostname.replace(/^www\./i, '');
+  if (domain === 'carnecolsas.com') {
+    return { name: 'Carnecol', businessType: 'Comercio', description: carnecolBrand.summaryText,
+      logoUrl: carnecolBrand.logo, brandColor: carnecolBrand.color, secondaryColor: carnecolBrand.secondaryColor,
+      palette: [carnecolBrand.color, carnecolBrand.secondaryColor], coverStyle: 'brand',
+      contact: { website: carnecolBrand.siteUrl }, modules: {
+        catalog: { enabled: true, label: 'Cortes' }, promotions: { enabled: true, label: 'Promociones' },
+        locations: { enabled: true, label: 'Sedes' },
+      }, customFields: ['Unidad de venta', 'Presentación', 'Peso'],
+      diagnostics: ['Identidad de ejemplo de Carnecol en modo demo.'] };
+  }
+  const label = domain.split('.')[0].replace(/[-_]+/g, ' ');
+  const match = /barber|estudio|consult|taller/.test(label);
+  const type = /taller/.test(label) ? 'Taller' : match ? 'Servicios' : /tienda|mercad|shop|cafe|panad/.test(label) ? 'Comercio' : '';
+  return { name: label.charAt(0).toUpperCase() + label.slice(1), businessType: type,
+    contact: { website: url.origin + url.pathname }, palette: [],
+    ...(type ? { modules: { catalog: { enabled: true, label: match ? 'Servicios' : 'Productos' } },
+      customFields: match ? ['Duración', 'Garantía', 'Referencia'] : ['Unidad de venta', 'Presentación'] } : {}),
+    diagnostics: ['Sugerencia basada en el dominio. La demo no lee la página externa.'] };
+}
+
+function scanControls(form) {
+  return [...form.elements].filter(control => ['input', 'select'].includes(control.localName) && control.name !== 'scanUrl');
+}
+
+function applyDetectedIdentity(form, detected) {
+  const fields = {
+    name: [detected.name, 90], industry: [detected.businessType, 90], summaryText: [detected.description, 160],
+    email: [detected.contact?.email, 90], phone: [detected.contact?.phone, 90],
+    siteUrl: [validLogo(detected.contact?.website) ? detected.contact.website : '', 500],
+    logo: [settingsLogoUrl(detected.logoUrl ?? ''), 500],
+    headerStyle: [validBrandColor(detected.brandColor) && headerStyles.includes(detected.coverStyle) ? detected.coverStyle : '', 12],
+  };
+  for (const [field, [value, length]] of Object.entries(fields)) {
+    if (typeof value === 'string' && value.trim()) form.elements[field].value = value.trim().slice(0, length);
+  }
+  for (const [field, value] of [['color', detected.brandColor], ['secondaryColor', detected.palette?.length > 1 ? detected.secondaryColor : '']]) {
+    if (!validBrandColor(value)) continue;
+    form.elements[field].value = value;
+    form.elements[field === 'color' ? 'colorHex' : 'secondaryHex'].value = value.toUpperCase();
+  }
+  const mappings = [['catalog', 'catalogLabel', 'catalog'], ['offers', 'offersLabel', 'promotions'], ['branches', 'branchesLabel', 'locations']];
+  for (const [module, label, detectedKey] of mappings) {
+    const suggestion = detected.modules?.[detectedKey];
+    if (suggestion?.enabled) {
+      form.elements[module].checked = true;
+      if (suggestion.label) form.elements[label].value = String(suggestion.label).slice(0, 90);
+    }
+  }
+  const suggestions = (detected.customFields ?? []).filter(label => typeof label === 'string');
+  const assigned = new Set(catalogFields.map(field => form.elements[field].value.trim().toLowerCase()).filter(Boolean));
+  for (const field of catalogFields) {
+    if (form.elements[field].value.trim()) continue;
+    const label = suggestions.find(value => !assigned.has(value.trim().toLowerCase()));
+    if (label) {
+      form.elements[field].value = label.slice(0, 90);
+      assigned.add(label.trim().toLowerCase());
+    }
+  }
+  const palette = [...new Set((detected.palette ?? []).filter(validBrandColor).map(hex => hex.toUpperCase()))].slice(0, 5);
+  form.querySelector('[data-scan-palette]').innerHTML = palette.map(hex =>
+    '<button type="button" data-brand-color="' + hex + '" class="settings-swatch" style="--swatch:' + hex +
+    '"><span aria-hidden="true"></span>' + hex + '</button>').join('');
+  updateSettingsPreview(form, true);
+}
+
+function showScanResult(form, detected, controls) {
+  scanDrafts.set(form, { detected, controls });
+  const result = form.querySelector('[data-scan-result]');
+  result.hidden = false;
+  const details = [detected.name, detected.businessType, ...(detected.palette ?? [])].filter(Boolean).join(' · ');
+  const messages = details ? [details, ...(detected.diagnostics ?? [])] : detected.diagnostics ?? [];
+  result.querySelector('[data-scan-diagnostics]').replaceChildren(...messages.map(message => {
+    const line = document.createElement('li');
+    line.textContent = message;
+    return line;
+  }));
+}
+
+async function handleWebsiteImport(button) {
+  const form = button.form;
+  if (!form?.isConnected || form.dataset.scanBusy || saving) return;
+  const status = form.querySelector('[data-scan-status]');
+  if (button.hasAttribute('data-scan-undo')) {
+    const prior = scanDrafts.get(form);
+    if (!prior) return;
+    for (const [control, value] of prior.controls) {
+      if (control.type === 'radio' || control.type === 'checkbox') control.checked = value;
+      else control.value = value;
+    }
+    scanDrafts.delete(form);
+    form.querySelector('[data-scan-result]').hidden = true;
+    if (form.id === 'settings-form') {
+      form.querySelector('[data-scan-palette]').replaceChildren();
+      updateSettingsPreview(form, true);
+    }
+    status.textContent = 'Escaneo deshecho.';
+    return;
+  }
+  let url;
+  try { url = scanInputUrl(form.elements.scanUrl.value); }
+  catch (error) { status.textContent = error.message; return; }
+  form.dataset.scanBusy = 'true';
+  button.disabled = true;
+  status.textContent = 'Analizando sitio…';
+  try {
+    const inSettings = form.id === 'settings-form';
+    const response = capabilities.scanWebsite ? await store.scanWebsite(url.href, inSettings ? current().id : undefined) :
+      { detected: demoIdentity(url) };
+    if (!form.isConnected || (!inSettings && !editor.open)) return;
+    const detected = response.detected;
+    const controls = scanControls(form).map(control =>
+      [control, control.type === 'checkbox' || control.type === 'radio' ? control.checked : control.value]);
+    if (inSettings) {
+      applyDetectedIdentity(form, detected);
+      status.textContent = 'Sugerencias en el borrador. Revísalas antes de guardar.';
+    } else {
+      if (detected.name) form.elements.name.value = String(detected.name).slice(0, 90);
+      const templates = { Comercio: 'tienda', 'Restaurante / Cafetería': 'tienda', Servicios: 'servicios', Taller: 'taller' };
+      if (Object.hasOwn(templates, detected.businessType)) form.elements.template.value = templates[detected.businessType];
+      status.textContent = 'Revisa el nombre y la plantilla. La identidad quedará en borrador al crear el negocio.';
+    }
+    showScanResult(form, detected, controls);
+  } catch (error) {
+    if (form.isConnected) status.textContent = error.message || 'No pudimos analizar la página.';
+  } finally {
+    delete form.dataset.scanBusy;
+    button.disabled = false;
+  }
+}
+
 function settings(business) {
   const labels = moduleLabels(business);
   const modules = [
@@ -184,6 +357,7 @@ function settings(business) {
     '<span data-settings-status role="status"></span></div><div class="settings-save-actions">' +
     '<button type="button" class="subtle" data-settings-discard>Descartar</button>' +
     '<button type="submit" class="primary">Guardar cambios</button></div></div><div class="settings-stack">' +
+    websiteImportCard() +
     (carnecolName(business.name) ? '<section class="settings-preset"><div><h2>Identidad Carnecol</h2>' +
       '<p>Aplica el logo, el rojo de marca y campos para tus cortes. Puedes editarlos antes de guardar.</p></div>' +
       '<button type="button" class="subtle" data-apply-carnecol>Aplicar identidad Carnecol</button></section>' : '') +
@@ -204,8 +378,12 @@ function settings(business) {
       (carnecolName(business.name) ? [[carnecolBrand.color, 'Rojo Carnecol'], ...brandPalettes] : brandPalettes)
         .map(([hex, name]) => '<button type="button" data-brand-color="' + hex +
         '" class="settings-swatch" style="--swatch:' + hex + '"><span aria-hidden="true"></span>' + esc(name) + '</button>').join('') +
-      '</div><div class="settings-color-value">' + input('Color personalizado', 'color', business.color, 'type="color"') +
+      '</div><div class="settings-palette scan-palette" data-scan-palette></div><div class="settings-color-value">' + input('Color personalizado', 'color', business.color, 'type="color"') +
       input('Código hexadecimal', 'colorHex', business.color.toUpperCase(), 'pattern="#[0-9a-fA-F]{6}" maxlength="7" required spellcheck="false"') +
+      '</div><div class="settings-color-value">' +
+      input('Color secundario', 'secondaryColor', business.secondaryColor ?? defaultSecondary, 'type="color"') +
+      input('Código hex del color secundario', 'secondaryHex', (business.secondaryColor ?? defaultSecondary).toUpperCase(),
+        'pattern="#[0-9a-fA-F]{6}" maxlength="7" required spellcheck="false"') +
       '</div></div><div class="settings-brand"><h3>Estilo de portada</h3><div class="settings-hero-options" role="group" aria-label="Estilo de portada">' +
       headerStyles.map(style => '<label class="settings-hero-option" data-style="' + style + '"><input type="radio" name="headerStyle" value="' + style + '"' +
         ((business.headerStyle ?? 'classic') === style ? ' checked' : '') + '><span class="settings-hero-sample" aria-hidden="true"></span>' +
@@ -253,7 +431,7 @@ function settingsSnapshot(form) {
   const values = new FormData(form);
   return JSON.stringify([
     ...businessSettings.map(key => String(values.get(key) ?? '').trim()),
-    ...moduleKeys.map(key => values.has(key)), form.elements.colorHex.value.trim().toLowerCase(),
+    ...moduleKeys.map(key => values.has(key)), form.elements.colorHex.value.trim().toLowerCase(), form.elements.secondaryHex.value.trim().toLowerCase(),
   ]);
 }
 
@@ -351,6 +529,7 @@ function refreshSettingsLogo(form, force = false) {
 
 function updateSettingsPreview(form, refreshLogo = false) {
   const values = Object.fromEntries(new FormData(form));
+  applyBrandTheme(values);
   const preview = form.querySelector('.customization-preview');
   preview.style.setProperty('--accent', values.color);
   form.style.setProperty('--draft-color', values.color);
@@ -360,6 +539,8 @@ function updateSettingsPreview(form, refreshLogo = false) {
     .map(label => '<li>' + esc(label) + '</li>').join('');
   const name = values.name.trim() || 'Tu negocio';
   $('#preview-business-name').textContent = name;
+  $('#breadcrumb-business').textContent = name;
+  $('#avatar').textContent = initials(name);
   $('#preview-industry').textContent = values.industry.trim();
   $('#preview-description').textContent = values.summaryText.trim() || defaultSummary;
   for (const fallback of form.querySelectorAll('.hero-logo-fallback')) fallback.textContent = initials(name);
@@ -467,6 +648,7 @@ function renderNavigation(allowed, labels) {
 
 function render() {
   ({ role } = store);
+  if (!role || !current()) delete document.documentElement.dataset.brand;
   const subscription = role ? store.subscription : null;
   const readOnly = subscriptionReadOnly();
   const badge = $('#subscription-badge');
@@ -535,7 +717,7 @@ function render() {
   const labels = { home: 'Resumen', ...moduleLabels(business), settings: 'Configuración', website: 'Conectar sitio web' };
   const allowed = ['home', ...moduleKeys.filter(key => business.modules[key]), ...(access(role, 'settings') ? ['settings', 'website'] : [])];
   if (!allowed.includes(section)) section = 'home';
-  document.documentElement.style.setProperty('--accent', business.color);
+  applyBrandTheme(business);
   $('#business').innerHTML = multipleBusinesses ? businesses.map(item =>
     '<option value="' + esc(item.id) + '"' + (business.id === item.id ? ' selected' : '') + '>' + esc(item.name) + '</option>').join('') : '';
   renderNavigation(allowed, labels);
@@ -552,6 +734,12 @@ function render() {
     const form = $('#settings-form');
     settingsSnapshots.set(form, settingsSnapshot(form));
     updateSettingsPreview(form, true);
+    if (createdIdentityDraft?.businessId === business.id) {
+      const controls = scanControls(form).map(control => [control, control.type === 'radio' || control.type === 'checkbox' ? control.checked : control.value]);
+      applyDetectedIdentity(form, createdIdentityDraft.detected);
+      showScanResult(form, createdIdentityDraft.detected, controls);
+      createdIdentityDraft = undefined;
+    }
   }
   if ($('#business-qr')) drawQr($('#business-qr'), business.siteUrl);
   if (readOnly) {
@@ -564,7 +752,7 @@ function render() {
 function openBusinessForm() {
   editor.innerHTML = '<form id="entry-form" class="new-business-form" novalidate><div class="dialog-header"><h2>Crear negocio</h2>' +
     '<button type="button" class="subtle" data-close aria-label="Cerrar">✕</button></div>' +
-    input('Nombre del negocio', 'name', '', 'required maxlength="90" autofocus placeholder="Por ejemplo, Estudio Norte" aria-describedby="dialog-notice"') +
+    websiteImportCard() + input('Nombre del negocio', 'name', '', 'required maxlength="90" autofocus placeholder="Por ejemplo, Estudio Norte" aria-describedby="dialog-notice"') +
     '<fieldset class="template-options"><legend>¿Cómo quieres empezar?</legend>' + templateOptions.map((option, index) =>
       '<label><input type="radio" name="template" value="' + option.value + '"' + (index === 0 ? ' checked' : '') + '>' +
       '<span><strong>' + option.label + '</strong><small>' + option.detail + '</small></span></label>').join('') + '</fieldset>' +
@@ -658,8 +846,15 @@ async function createBusiness(form) {
     return;
   }
   await saveForm(form, async () => {
+    const detected = scanDrafts.get(form)?.detected;
     const persisted = await store.createBusiness(name, template);
     editor.close();
+    if (detected) {
+      createdIdentityDraft = { businessId: current().id, detected: { ...detected, name } };
+      if (location.hash === '#settings') navigate();
+      else location.hash = 'settings';
+      return;
+    }
     location.hash = 'inicio';
     navigate();
     notice(persisted ? 'Negocio creado. Ya puedes personalizarlo.' : 'Negocio creado para esta visita.');
@@ -802,6 +997,8 @@ main.addEventListener('input', event => {
     }
     if (event.target.name === 'color') settingsForm.elements.colorHex.value = event.target.value.toUpperCase();
     if (event.target.name === 'colorHex' && event.target.validity.valid) settingsForm.elements.color.value = event.target.value;
+    if (event.target.name === 'secondaryColor') settingsForm.elements.secondaryHex.value = event.target.value.toUpperCase();
+    if (event.target.name === 'secondaryHex' && event.target.validity.valid) settingsForm.elements.secondaryColor.value = event.target.value;
     updateSettingsPreview(settingsForm);
     return;
   }
@@ -830,6 +1027,8 @@ main.addEventListener('load', event => {
 }, true);
 
 main.addEventListener('click', async event => {
+  const scanButton = event.target.closest('[data-scan-website], [data-scan-undo]');
+  if (scanButton) { await handleWebsiteImport(scanButton); return; }
   if (event.target.closest('#download-qr')) { downloadQr(); return; }
   if (event.target.closest('#open-csv') && !saving && access(role, 'catalog') && !subscriptionReadOnly()) { openCsv(); return; }
   if (event.target.closest('#copy-business-summary')) {
@@ -841,6 +1040,10 @@ main.addEventListener('click', async event => {
     const form = settingsAction.form;
     if (settingsAction.hasAttribute('data-settings-discard')) {
       form.reset();
+      scanDrafts.delete(form);
+      form.querySelector('[data-scan-palette]').replaceChildren();
+      form.querySelector('[data-scan-result]').hidden = true;
+      form.querySelector('[data-scan-status]').textContent = '';
       form.elements.logo.setCustomValidity('');
       updateSettingsPreview(form, true);
       notice('Se restauró la configuración guardada.');
@@ -857,6 +1060,7 @@ main.addEventListener('click', async event => {
     const form = preset.form;
     for (const [key, value] of Object.entries(carnecolBrand)) form.elements[key].value = value;
     form.elements.colorHex.value = carnecolBrand.color.toUpperCase();
+    form.elements.secondaryHex.value = carnecolBrand.secondaryColor.toUpperCase();
     updateSettingsPreview(form, true);
     notice('Identidad de Carnecol aplicada a la vista previa. Guarda para usarla en el panel.');
     return;
@@ -968,6 +1172,8 @@ editor.addEventListener('cancel', event => {
   if (editor.querySelector('form')?.dataset.saving) event.preventDefault();
 });
 editor.addEventListener('click', event => {
+  const scanButton = event.target.closest('[data-scan-website], [data-scan-undo]');
+  if (scanButton) { void handleWebsiteImport(scanButton); return; }
   if (event.target.closest('#review-csv')) previewCsv();
   if (event.target.closest('[data-close]')) editor.close();
   if (event.target.closest('[data-delete]') && confirm('¿Eliminar este registro?')) updateCollection($('#entry-form'), true);

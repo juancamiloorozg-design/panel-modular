@@ -1,3 +1,4 @@
+import { scanWebsite } from './website-scan.js';
 import { createServer } from 'node:http';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -11,7 +12,7 @@ const pick = (value, keys) => Object.fromEntries(keys.filter(key => Object.hasOw
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const badData = () => fail(422, 'Revisa los datos antes de guardar.');
 
-export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin, pilotEmails = [], fetcher = fetch }) {
+export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin, pilotEmails = [], fetcher = fetch, websiteScanner = scanWebsite }) {
   const site = new URL(origin);
   const provider = new URL(supabaseUrl);
   if (provider.protocol !== 'https:' || !['https:', 'http:'].includes(site.protocol) || site.origin !== origin ||
@@ -186,6 +187,16 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
     }
     if (method === 'GET' && path === '/api/session') return send(200, user ? await session(user) : guest);
     if (!user) throw fail(401, 'Inicia sesión de nuevo.');
+
+    const scan = path.match(/^\/api\/business(?:\/([a-f0-9-]{36}))?\/scan-website$/);
+    if (method === 'POST' && scan) {
+      const account = await session(user);
+      const permission = scan[1] ? account.businesses.find(business => business.id === scan[1])?.accessRole :
+        account.role;
+      if (!permission || !access(permission, 'catalog')) throw fail(403, 'Tu perfil no puede analizar este sitio.');
+      const { url } = await json(request);
+      return send(200, await websiteScanner(url));
+    }
 
     if (method === 'POST' && path === '/api/business') {
       const { name, template } = await json(request);

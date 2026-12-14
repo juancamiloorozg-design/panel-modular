@@ -469,3 +469,30 @@ dialog::backdrop { background: #12261d9c; }
 .settings-preview-catalog li { font-size: 12px; }
 @media (max-width: 850px) { .settings-layout .customization-preview { grid-row: 2; } }
 @media (max-width: 470px) { .settings-layout .settings-save { flex-wrap: wrap; } .settings-save .primary { width: auto; } }
+
+:root[data-brand="active"] {
+  --accent: var(--brand-primary);
+  --action: color-mix(in srgb, var(--brand-primary) 55%, #0f172a);
+  --tint: var(--brand-tint);
+}
+:root[data-brand="active"] .topbar { background: var(--brand-tint); border-bottom-color: var(--brand-border); }
+:root[data-brand="active"] .topbar .avatar { background: var(--brand-primary); color: var(--brand-contrast); }
+:root[data-brand="active"] .primary { background: var(--brand-primary); color: var(--brand-contrast); }
+:root[data-brand="active"] aside { background: color-mix(in srgb, var(--brand-secondary) 34%, #0f172a); }
+:root[data-brand="active"] aside nav a[aria-current] { box-shadow: inset 3px 0 var(--brand-primary); }
+:root[data-brand="active"] :is(input[type="radio"], input[type="checkbox"]) { accent-color: var(--action); }
+:root[data-brand="active"] .settings-swatch[aria-pressed="true"] { background: var(--brand-tint); border-color: var(--brand-border); }
+:root[data-brand="active"] :is(.hero, .preview-brand)[data-header-style="brand"] {
+  background: linear-gradient(120deg, color-mix(in srgb, var(--brand-primary) 59%, #130b15),
+    color-mix(in srgb, var(--brand-secondary) 43%, #0f172a) 90%);
+}
+.website-import-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+.website-import [data-scan-status] { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+.website-import [data-scan-status]:empty, .scan-palette:empty { display: none; }
+.website-import-result { border-top: 1px solid var(--line); margin-top: 9px; padding-top: 7px; color: var(--muted); font-size: 13px; }
+.website-import-result ul { padding-left: 20px; margin: 5px 0; }
+.scan-palette { margin-top: 7px; }
+@media (max-width: 460px) { .website-import-actions { grid-template-columns: minmax(0, 1fr); } }
+
+:root[data-brand="active"] #mobile-nav:not([hidden]) { background: color-mix(in srgb, var(--brand-secondary) 34%, #0f172a); }
+:root[data-brand="active"] .primary:hover { background: var(--brand-primary); filter: brightness(.94); }

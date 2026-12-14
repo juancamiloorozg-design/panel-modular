@@ -1,3 +1,4 @@
+import { scanWebsite } from './website-scan.js';
 import { createServer } from 'node:http';
 import { randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -163,6 +164,17 @@ export async function createPanel({ database = 'data/panel.db', accounts = [], s
     if (path === '/api/logout' && method === 'POST') {
       sessions.delete(token);
       return send(response, 200, {}, { 'Set-Cookie': cookie('', 0) });
+    }
+
+    const scan = path.match(/^\/api\/business(?:\/([a-z0-9-]{1,80}))?\/scan-website$/);
+    if (method === 'POST' && scan) {
+      if (!user) return error(response, 401, 'Inicia sesión de nuevo.');
+      if (scan[1] ? !businessIds(user, session.user).has(scan[1]) || !access(user.role, 'catalog') : user.role !== 'admin') {
+        return error(response, 403, 'Tu perfil no puede analizar este sitio.');
+      }
+      const { url } = await readBody(request);
+      try { return send(response, 200, await scanWebsite(url)); }
+      catch (problem) { return error(response, problem.status ?? 502, problem.message); }
     }
 
     if (path === '/api/business' && method === 'POST') {
