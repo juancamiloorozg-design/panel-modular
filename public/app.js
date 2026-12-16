@@ -186,6 +186,7 @@ function settings(business) {
       input('Correo', 'email', business.email, 'type="email" maxlength="90"') +
       input('WhatsApp o teléfono', 'phone', business.phone, 'type="tel" maxlength="90"') +
       input('Sitio web del negocio', 'siteUrl', business.siteUrl, 'type="url" maxlength="500" placeholder="https://tu-negocio.com" pattern="https://.+"') +
+      '<div><button type="button" class="subtle" id="import-carnecol-identity">Cargar identidad de la página</button><p id="identity-import-status" role="status"></p></div>' +
       '</div></section>' +
     '<section class="card settings-card settings-section" aria-labelledby="settings-modules">' +
       '<header><h2 id="settings-modules">Menú del panel</h2><p>Activa los módulos que usas y cambia el nombre con el que aparecen.</p></header>' +
@@ -210,6 +211,77 @@ function settings(business) {
       '<p id="preview-description" class="hero-description"></p></div>' +
       '<ul class="preview-menu" id="preview-menu" aria-label="Menú de ejemplo"></ul></div>' +
     '</section></form>';
+}
+
+const tiendaCarnecolRevision = 'https://carnecol-revision.vercel.app';
+const dominiosCarnecol = new Set([
+  tiendaCarnecolRevision, 'https://carnecolsas.com', 'https://www.carnecolsas.com',
+  'https://carnecol-tienda.vercel.app',
+]);
+const coloresIdentidad = ['principal', 'oscuro', 'acento', 'texto', 'superficie'];
+let identidadCarnecolPendiente;
+
+function esSitioCarnecol(valor) {
+  try {
+    const url = new URL(valor);
+    return dominiosCarnecol.has(url.origin) && url.pathname === '/' &&
+      !url.username && !url.password && !url.search && !url.hash;
+  } catch {
+    return false;
+  }
+}
+
+function leerIdentidadCarnecol() {
+  identidadCarnecolPendiente ??= fetch(tiendaCarnecolRevision + '/identidad-oficio.json', {
+    credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(7000),
+  }).then(async response => {
+    if (!response.ok) throw new Error('Identidad no disponible');
+    const identidad = await response.json();
+    if (identidad.version !== 1 || identidad.logo !== '/img/logo-carnecol.png' ||
+        !coloresIdentidad.every(key => /^#[0-9a-f]{6}$/i.test(identidad.colores?.[key] ?? ''))) {
+      throw new Error('Identidad inválida');
+    }
+    return identidad;
+  }).catch(error => {
+    identidadCarnecolPendiente = undefined;
+    throw error;
+  });
+  return identidadCarnecolPendiente;
+}
+
+function aplicarPaletaCarnecol(colores) {
+  const estilo = document.documentElement.style;
+  for (const key of coloresIdentidad) {
+    if (colores) estilo.setProperty('--oficio-marca-' + key, colores[key]);
+    else estilo.removeProperty('--oficio-marca-' + key);
+  }
+}
+
+async function importarIdentidadCarnecol(form) {
+  const sitio = form.elements.siteUrl.value.trim();
+  const estado = form.querySelector('#identity-import-status');
+  if (!esSitioCarnecol(sitio)) {
+    estado.textContent = 'Ingresa la dirección de la tienda de Carnecol.';
+    return;
+  }
+  const colorAnterior = form.elements.color.value;
+  const logoAnterior = form.elements.logo.value;
+  estado.textContent = 'Cargando el logo y los colores…';
+  try {
+    const identidad = await leerIdentidadCarnecol();
+    if (!form.isConnected || form.elements.siteUrl.value.trim() !== sitio ||
+        form.elements.color.value !== colorAnterior || form.elements.logo.value !== logoAnterior) return;
+    form.elements.logo.value = tiendaCarnecolRevision + identidad.logo;
+    form.elements.color.value = identidad.colores.principal;
+    document.documentElement.style.setProperty('--accent', identidad.colores.principal);
+    aplicarPaletaCarnecol(identidad.colores);
+    updateSettingsPreview(form, true);
+    estado.textContent = 'Identidad aplicada a la vista previa. Guarda los cambios para conservarla.';
+  } catch {
+    if (form.isConnected && form.elements.siteUrl.value.trim() === sitio) {
+      estado.textContent = 'No se pudo cargar la identidad. Puedes reintentar.';
+    }
+  }
 }
 
 function updateSettingsPreview(form, refreshLogo = false) {
@@ -405,6 +477,15 @@ function render() {
   const allowed = ['home', ...moduleKeys.filter(key => business.modules[key]), ...(access(role, 'settings') ? ['settings', 'website'] : [])];
   if (!allowed.includes(section)) section = 'home';
   document.documentElement.style.setProperty('--accent', business.color);
+  aplicarPaletaCarnecol(null);
+  if (esSitioCarnecol(business.siteUrl) && business.logo === tiendaCarnecolRevision + '/img/logo-carnecol.png') {
+    leerIdentidadCarnecol().then(({ colores }) => {
+      const negocio = current();
+      if (negocio?.id === business.id && negocio.siteUrl === business.siteUrl && negocio.logo === business.logo) {
+        aplicarPaletaCarnecol({ ...colores, principal: negocio.color });
+      }
+    }).catch(() => {});
+  }
   $('#business').innerHTML = multipleBusinesses ? businesses.map(item =>
     '<option value="' + esc(item.id) + '"' + (business.id === item.id ? ' selected' : '') + '>' + esc(item.name) + '</option>').join('') : '';
   renderNavigation(allowed, labels);
@@ -673,6 +754,9 @@ main.addEventListener('input', event => {
 });
 
 main.addEventListener('change', event => {
+  if (event.target.matches('#settings-form input[name="siteUrl"]') && esSitioCarnecol(event.target.value.trim())) {
+    void importarIdentidadCarnecol(event.target.form);
+  }
   if (event.target.matches('#settings-form input[name="logo"]')) updateSettingsPreview($('#settings-form'), true);
 });
 
@@ -690,6 +774,10 @@ main.addEventListener('error', event => {
 }, true);
 
 main.addEventListener('click', async event => {
+  if (event.target.closest('#import-carnecol-identity')) {
+    await importarIdentidadCarnecol($('#settings-form'));
+    return;
+  }
   if (event.target.closest('#download-qr')) { downloadQr(); return; }
   if (event.target.closest('#open-csv') && !saving && access(role, 'catalog') && !subscriptionReadOnly()) { openCsv(); return; }
   if (event.target.closest('#copy-business-summary')) {
