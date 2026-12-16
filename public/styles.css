@@ -419,3 +419,58 @@ dialog::backdrop { background: #12261d9c; }
   .settings-layout .customization-preview { position: static; grid-row: 1; }
 }
 @media (max-width: 470px) { .settings-save .primary { width: 100%; } }
+
+
+[data-carnecol] .content {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+[data-carnecol] aside {
+  background: linear-gradient(165deg, var(--oficio-marca-oscuro), var(--oficio-marca-texto) 70%);
+  border-color: var(--oficio-marca-oscuro);
+}
+
+[data-carnecol] .brand {
+  justify-content: center;
+  margin: 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: #fffaf0;
+}
+
+#panel-business-logo {
+  width: min(100%, 160px);
+  height: auto;
+}
+
+[data-carnecol] .workspace,
+[data-carnecol] .sidebar-plan {
+  background: color-mix(in srgb, var(--oficio-marca-texto) 85%, white);
+  border-color: #ffffff35;
+}
+
+[data-carnecol] .topbar {
+  border-top: 3px solid var(--oficio-marca-acento);
+  background: #fffaf0;
+}
+
+.panel-credit {
+  margin-top: auto;
+  border-top: 1px solid var(--line);
+  padding: 20px 24px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+@media (max-width: 768px) {
+  [data-carnecol] .brand {
+    padding: 8px 12px;
+  }
+
+  [data-carnecol] .content {
+    min-height: 0;
+  }
+}
