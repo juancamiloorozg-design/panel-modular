@@ -506,8 +506,8 @@ function render() {
   $('#avatar').textContent = initials(business.name);
   $('#mode').textContent = store.modeLabel;
   $('#logout').hidden = !capabilities.logout;
-  $('#create-business').hidden = !store.canCreateBusiness;
-  $('#download-business').hidden = role !== 'admin';
+  $('#create-business').hidden = true;
+  $('#download-business').hidden = true;
   main.innerHTML = section === 'home' ? summary(business, labels) : section === 'settings' ? settings(business) :
     section === 'website' ? websiteSettings(business) : collection(business, section, labels[section]);
   if (section === 'settings') updateSettingsPreview($('#settings-form'), true);
