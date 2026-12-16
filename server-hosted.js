@@ -91,7 +91,7 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Referrer-Policy', 'no-referrer');
     response.setHeader('X-Frame-Options', 'DENY');
-    response.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    response.setHeader('Content-Security-Policy', "default-src 'self'; connect-src 'self' https://carnecol-revision.vercel.app; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     if (secure) response.setHeader('Strict-Transport-Security', 'max-age=31536000');
 
     const asset = method === 'GET' && files.get(path);
