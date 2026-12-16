@@ -445,6 +445,10 @@ dialog::backdrop { background: #12261d9c; }
   height: auto;
 }
 
+[data-carnecol] .workspace-actions {
+  display: none;
+}
+
 [data-carnecol] .workspace,
 [data-carnecol] .sidebar-plan {
   background: color-mix(in srgb, var(--oficio-marca-texto) 85%, white);
