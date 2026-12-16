@@ -1,7 +1,7 @@
-import { moduleKeys, moduleLabels, access, brandPalettes, businessSettings, businessDraftIssues, catalogFields, recordFields, validLogo, websiteDefaults, publicWebsite, validateWebsite, templateOptions } from './model.js?v=admin-7';
-import { createStore, inactiveSubscription } from './store.js?v=admin-7';
-import { maxCsvLength, parseCatalogCsv } from './catalog-csv.js?v=admin-7';
-import { drawQr } from './qr.js?v=admin-7';
+import { moduleKeys, moduleLabels, access, brandPalettes, businessSettings, businessDraftIssues, catalogFields, recordFields, validLogo, websiteDefaults, publicWebsite, validateWebsite, templateOptions } from './model.js';
+import { createStore, inactiveSubscription } from './store.js';
+import { maxCsvLength, parseCatalogCsv } from './catalog-csv.js';
+import { drawQr } from './qr.js';
 
 const $ = selector => document.querySelector(selector);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, character =>
