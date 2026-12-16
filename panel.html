@@ -6,14 +6,15 @@
   <meta name="description" content="Panel administrativo configurable para negocios.">
   <title>Oficio</title>
   <link rel="icon" type="image/svg+xml" href="./oficio-favicon.svg">
-  <link rel="stylesheet" href="./styles.css?v=carnecol-identidad-1">
-  <script type="module" src="./app.js?v=carnecol-identidad-1"></script>
+  <link rel="stylesheet" href="./styles.css?v=carnecol-identidad-2">
+  <script type="module" src="./app.js?v=carnecol-identidad-2"></script>
 </head>
 <body>
   <div class="shell">
     <aside>
       <a class="brand" href="#inicio">
-        <picture>
+        <img id="panel-business-logo" width="180" height="74" alt="Carnecol" referrerpolicy="no-referrer" hidden>
+        <picture id="panel-oficio-logo">
           <source media="(max-width: 768px)" srcset="./oficio-marca-clara.svg">
           <img src="./oficio-marca-oscura.svg" width="255" height="64" alt="Oficio, panel de negocios">
         </picture>
@@ -51,6 +52,7 @@
         <span>La suscripción de este negocio está inactiva o vencida. Puedes consultar y exportar los datos.</span>
       </div>
       <main id="main"><p>Cargando el panel…</p></main>
+      <footer class="panel-credit" id="panel-credit" hidden>Gestionado con <strong>Oficio</strong></footer>
     </div>
   </div>
   <dialog id="editor"></dialog>
