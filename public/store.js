@@ -1,5 +1,5 @@
-import { access, businessDraftIssues, businessShareText, newBusiness, seed, validateBusiness } from './model.js?v=admin-7';
-import { parseCatalogCsv } from './catalog-csv.js?v=admin-7';
+import { access, businessDraftIssues, businessShareText, newBusiness, seed, validateBusiness } from './model.js';
+import { parseCatalogCsv } from './catalog-csv.js';
 
 const storageKey = 'panel-modular-v1';
 const guest = { role: '', businesses: [] };
