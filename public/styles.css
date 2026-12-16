@@ -1,11 +1,11 @@
 :root {
   color-scheme: light;
-  --ink: #0f172a;
+  --ink: var(--oficio-marca-texto, #0f172a);
   --muted: #475569;
-  --paper: #f1f5f9;
+  --paper: var(--oficio-marca-superficie, #f1f5f9);
   --line: #e2e8f0;
   --accent: #059669;
-  --action: color-mix(in srgb, var(--accent) 55%, #0f172a);
+  --action: var(--oficio-marca-oscuro, color-mix(in srgb, var(--accent) 55%, #0f172a));
   --tint: color-mix(in srgb, var(--accent) 11%, white);
   --shadow: 0 2px 5px #0f172a0a, 0 12px 24px #0f172a05;
   font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
@@ -19,7 +19,7 @@ a { color: var(--action); text-decoration: none; }
 button, select, input { font: inherit; }
 button, select { cursor: pointer; }
 button:disabled { opacity: .55; cursor: wait; }
-:focus-visible { outline: 3px solid #518b74; outline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--oficio-marca-principal, #518b74); outline-offset: 3px; }
 
 .shell { display: grid; grid-template-columns: 244px minmax(0, 1fr); min-height: 100vh; }
 .content { min-width: 0; }
@@ -32,7 +32,7 @@ aside {
   height: 100vh;
   height: 100dvh;
   padding: 25px 17px 18px;
-  background: #0f172a;
+  background: var(--oficio-marca-texto, #0f172a);
   color: #f8fafc;
   border-right: 1px solid #1e293b;
   overflow-y: auto;
@@ -50,7 +50,7 @@ nav a { display: flex; align-items: center; gap: 10px; min-height: 42px; padding
 nav a > span:first-child { flex: 0 0 20px; text-align: center; font-size: 18px; line-height: 1; }
 .nav-label { overflow-wrap: anywhere; }
 nav a:hover { background: #1e293b; color: white; }
-nav a[aria-current] { background: color-mix(in srgb, var(--accent) 27%, #0f172a); color: white; font-weight: 730; box-shadow: inset 3px 0 var(--accent); }
+nav a[aria-current] { background: color-mix(in srgb, var(--accent) 27%, #0f172a); color: white; font-weight: 730; box-shadow: inset 3px 0 var(--oficio-marca-acento, var(--accent)); }
 .sidebar-bottom { display: flex; align-items: center; gap: 8px; padding: 8px 4px 3px; color: #cbd5e1; font-size: 12px; font-weight: 620; }
 .sidebar-bottom button { margin-left: auto; }
 .sidebar-bottom .subtle { color: #f8fafc; }
