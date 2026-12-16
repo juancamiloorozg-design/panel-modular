@@ -250,6 +250,18 @@ function leerIdentidadCarnecol() {
 }
 
 function aplicarPaletaCarnecol(colores) {
+  const logo = $('#panel-business-logo');
+  const marcaOficio = $('#panel-oficio-logo');
+  const credito = $('#panel-credit');
+  document.documentElement.toggleAttribute('data-carnecol', Boolean(colores));
+  if (logo && marcaOficio && credito) {
+    if (colores) logo.src = tiendaCarnecolRevision + '/img/logo-carnecol.png';
+    logo.hidden = !colores;
+    marcaOficio.hidden = Boolean(colores);
+    credito.hidden = !colores;
+  }
+  document.title = colores ? 'Carnecol · Panel administrativo' : 'Oficio';
+
   const estilo = document.documentElement.style;
   for (const key of coloresIdentidad) {
     if (colores) estilo.setProperty('--oficio-marca-' + key, colores[key]);
