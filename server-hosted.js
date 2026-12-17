@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { access, newBusiness, validateBusiness, businessSettings, recordFields,
-  websiteDefaults, publicWebsite, validateWebsite } from './public/model.js';
+  websiteDefaults, publicWebsite, validateWebsite, offerFields } from './public/model.js';
 
 const limit = 2 * 1024 * 1024;
 const settingsFields = [...businessSettings, 'modules'];
@@ -217,7 +217,7 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
       next.modules = pick(next.modules, modules);
     } else {
       if (!Array.isArray(data?.[section])) throw badData();
-      next[section] = data[section].map(item => pick(item, ['id', 'name', 'detail', 'value', 'active', ...recordFields]));
+      next[section] = data[section].map(item => pick(item, ['id', 'name', 'detail', 'value', 'active', ...recordFields, ...(section === 'offers' ? offerFields : [])]));
     }
     if (next.website) delete next.website.key;
     if (!validateBusiness(next, id)) throw badData();
