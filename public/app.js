@@ -775,7 +775,7 @@ function offerDateFields(label, key, timestamp, fallbackHour) {
     calendarOptions(lastYear - firstYear + 1, firstYear, year) + '</select></label></div>' +
     '<div class="offer-time">' +
     '<label class="field">Hora<select name="' + key + 'Hour" aria-label="Hora de ' + label.toLowerCase() + '">' + hourOptions + '</select></label>' +
-    input('Minutos de ' + label.toLowerCase(), key + 'Minute', minute, 'type="number" inputmode="numeric" min="0" max="59" step="1" required') +
+    input('Minutos', key + 'Minute', minute, 'aria-label="Minutos de ' + fieldLabel + '" type="number" inputmode="numeric" min="0" max="59" step="1" required') +
     '<label class="field">Período<select name="' + key + 'Period" aria-label="Período de ' + label.toLowerCase() + '">' +
     '<option value="am"' + (hour < 12 ? ' selected' : '') + '>a. m.</option>' +
     '<option value="pm"' + (hour >= 12 ? ' selected' : '') + '>p. m.</option>' +
