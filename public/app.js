@@ -1,4 +1,4 @@
-import { moduleKeys, moduleLabels, access, brandPalettes, businessSettings, businessDraftIssues, catalogFields, recordFields, validLogo, websiteDefaults, publicWebsite, validateWebsite, templateOptions } from './model.js';
+import { moduleKeys, moduleLabels, access, brandPalettes, businessSettings, businessDraftIssues, catalogFields, recordFields, validLogo, websiteDefaults, offerStatus, offerImageLimit, offerImagesBudget, publicWebsite, validateWebsite, templateOptions } from './model.js';
 import { createStore, inactiveSubscription } from './store.js';
 import { maxCsvLength, parseCatalogCsv } from './catalog-csv.js';
 import { drawQr } from './qr.js';
@@ -745,6 +745,64 @@ $('#download-business').addEventListener('click', () => {
   downloadJson(snapshot, 'oficio-' + business.id);
 });
 
+function offerInputs(item) {
+  return '<fieldset class="offer-fields"><legend>Publicación</legend>' +
+    '<div class="fields">' +
+    input('Fecha y hora de inicio', 'startsAt', item?.startsAt, 'type="datetime-local"') +
+    input('Fecha y hora de cierre', 'endsAt', item?.endsAt, 'type="datetime-local"') +
+    '</div><p class="field-help">Hora de Colombia. Deja el inicio vacío para publicar al activar la promoción.</p>' +
+    '<label class="field">Dónde se muestra<select name="placement"><option value="list">Listado de promociones</option>' +
+    '<option value="popup"' + (item?.placement === 'popup' ? ' selected' : '') + '>Ventana emergente</option></select></label>' +
+    '<label class="field">Subir imagen<input type="file" name="offerImage" accept="image/jpeg,image/png,image/webp"></label>' +
+    '<p class="field-help">Selecciona un archivo JPG, PNG o WebP de hasta 8 MB.</p>' +
+    '<img class="offer-preview" alt="Vista previa del afiche"' + (item?.image ? ' src="' + esc(item.image) + '"' : ' hidden') + '>' +
+    '<label class="record-status"' + (item?.image ? '' : ' hidden') + '><input type="checkbox" name="removeOfferImage"> Quitar imagen guardada</label></fieldset>';
+}
+
+async function encodeOfferImage(file) {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024) {
+    throw new Error('Selecciona una imagen JPG, PNG o WebP de hasta 8 MB.');
+  }
+  const bitmap = await createImageBitmap(file).catch(() => { throw new Error('No se pudo leer la imagen.'); });
+  const canvas = document.createElement('canvas');
+  try {
+    for (const size of [1100, 850, 640, 480]) {
+      const scale = Math.min(1, size / Math.max(bitmap.width, bitmap.height));
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const image = canvas.toDataURL('image/webp', .82);
+      if (image.startsWith('data:image/webp;') && image.length <= offerImageLimit) return image;
+    }
+  } finally {
+    bitmap.close();
+  }
+  throw new Error('No se pudo optimizar la imagen. Prueba con un archivo más pequeño.');
+}
+
+editor.addEventListener('change', async event => {
+  const field = event.target;
+  if (field.name !== 'offerImage' || !field.files[0]) return;
+  const file = field.files[0];
+  const form = field.form;
+  const preview = form.querySelector('.offer-preview');
+  const button = form.querySelector('button[type="submit"]');
+  field.setCustomValidity('');
+  if (button) button.disabled = true;
+  try {
+    const image = await encodeOfferImage(file);
+    if (!form.isConnected || field.files[0] !== file) return;
+    preview.src = image;
+    preview.hidden = false;
+  } catch (error) {
+    if (!form.isConnected || field.files[0] !== file) return;
+    field.setCustomValidity(error.message);
+    field.reportValidity();
+  } finally {
+    if (field.files[0] === file && button) button.disabled = false;
+  }
+});
+
 function showEditor(id) {
   editor.dataset.mode = 'record';
   const business = current();
@@ -760,10 +818,11 @@ function showEditor(id) {
     input('Nombre', 'name', item?.name, 'required maxlength="100" autofocus') +
     input(fields[0], 'detail', item?.detail, 'maxlength="160"') + input(fields[1], 'value', item?.value, fields[2]) +
     (key === 'catalog' ? visibleFields(business).map(([label, field]) => input(label, field, item?.[field], 'maxlength="160"')).join('') : '') +
+    (key === 'offers' ? offerInputs(item) : '') +
     '<label class="record-status"><input type="checkbox" name="active"' + (item?.active !== false ? ' checked' : '') + '> Activo</label>' +
     '<div id="dialog-notice" role="status"></div>' +
     '<div class="dialog-actions">' + (item ? '<button type="button" class="danger" data-delete>Eliminar</button>' : '') +
-    '<button class="primary">Guardar registro</button></div></form>';
+    '<button type="submit" class="primary">Guardar registro</button></div></form>';
   editor.dataset.id = id;
   editor.dataset.businessId = business.id;
   editor.dataset.section = key;
@@ -815,6 +874,16 @@ async function updateCollection(form, deleting = false) {
       active: values.has('active'),
       ...Object.fromEntries(recordFields.map(field => [field, String(values.get(field) ?? previous?.[field] ?? '').trim()])),
     };
+    if (key === 'offers' && !deleting) {
+      const startsAt = String(values.get('startsAt') ?? '');
+      const endsAt = String(values.get('endsAt') ?? '');
+      if (startsAt && endsAt && endsAt <= startsAt) throw new Error('La fecha de cierre debe ser posterior a la de inicio.');
+      const file = values.get('offerImage');
+      const image = file?.size ? await encodeOfferImage(file) : values.has('removeOfferImage') ? '' : previous?.image ?? '';
+      const others = business.offers.filter(offer => offer.id !== id).reduce((sum, offer) => sum + (offer.image?.length ?? 0), 0);
+      if (others + image.length > offerImagesBudget) throw new Error('El espacio de afiches está lleno. Quita una imagen anterior para guardar esta promoción.');
+      Object.assign(item, { startsAt, endsAt, image, placement: String(values.get('placement') ?? 'list') });
+    }
     const records = deleting ? business[key].filter(entry => entry.id !== id) :
       id ? business[key].map(entry => entry.id === id ? item : entry) : [...business[key], item];
     if (records.length > 500) throw new Error('Este módulo admite hasta 500 registros.');
