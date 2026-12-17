@@ -568,36 +568,45 @@ nav a svg {
 
 .web-items .offer-preview { display: block; width: 100%; max-height: 240px; object-fit: contain; border-radius: 8px; }
 
-.offer-dates {
+
+#editor:has(.offer-fields) { width: min(620px, calc(100% - 24px)); }
+.offer-fields { padding: 14px 16px 16px; gap: 14px; }
+.offer-fields > legend { font-size: 17px; }
+.offer-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.offer-date { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.offer-date > legend { margin-bottom: 8px; padding: 0; font-weight: 650; }
+.offer-picker { min-width: 0; margin: 0; }
+.offer-fields .offer-picker-summary {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: 18px minmax(0, 1fr) 10px;
+  align-items: center;
   gap: 8px;
-  width: min(100%, 460px);
-}
-.offer-date {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-  margin: 0;
-  padding: 6px 8px 8px;
+  min-height: 42px;
+  padding: 7px 11px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 9px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  list-style: none;
+  cursor: pointer;
 }
-.offer-calendar, .offer-time { display: grid; gap: 5px; }
-.offer-calendar { grid-template-columns: .85fr 1.45fr .9fr; }
+.offer-picker-summary::-webkit-details-marker { display: none; }
+.offer-picker-summary svg { width: 18px; height: 18px; color: var(--muted); }
+.offer-picker-summary::after { content: ''; width: 6px; height: 6px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.offer-picker[open] .offer-picker-summary::after { transform: rotate(225deg); }
+.offer-calendar, .offer-time { display: grid; gap: 5px; padding-top: 7px; }
+.offer-calendar { grid-template-columns: .8fr 1.35fr 1fr; }
 .offer-time { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.offer-date .field { min-width: 0; gap: 3px; font-size: 11px; line-height: 1.2; }
-.offer-date input, .offer-date select {
-  width: 100%;
-  min-width: 0;
-  min-height: 34px;
-  height: 34px;
-  padding: 3px 5px;
-  font-size: 12px;
-}
-.offer-date select { text-overflow: ellipsis; }
-.offer-calendar [data-calendar-month] { text-transform: capitalize; }
-@media (max-width: 480px) {
-  .offer-dates { grid-template-columns: minmax(0, 1fr); }
-  .offer-date input, .offer-date select { min-height: 38px; height: 38px; font-size: 16px; }
+.offer-date .field { min-width: 0; gap: 3px; font-size: 11px; }
+.offer-date .field input, .offer-date .field select { min-width: 0; width: 100%; min-height: 36px; padding: 4px; font-size: 12px; }
+.offer-no-date { display: flex; gap: 7px; align-items: center; min-height: 24px; color: var(--muted); font-size: 12px; }
+.offer-no-date input, .record-status input { flex: none; accent-color: var(--action); }
+@media (max-width: 410px) {
+  .offer-fields { padding-inline: 10px; }
+  .offer-dates { gap: 8px; }
+  .offer-fields .offer-picker-summary { padding-inline: 6px; gap: 5px; font-size: 12px; }
+  .offer-date .field input, .offer-date .field select { font-size: 16px; }
+  .offer-picker[open] .offer-calendar, .offer-picker[open] .offer-time { grid-template-columns: minmax(0, 1fr); }
 }
