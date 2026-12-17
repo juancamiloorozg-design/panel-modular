@@ -6,8 +6,8 @@
   <meta name="description" content="Panel administrativo configurable para negocios.">
   <title>Oficio</title>
   <link rel="icon" type="image/svg+xml" href="./oficio-favicon.svg">
-  <link rel="stylesheet" href="./styles.css?v=carnecol-apariencia-4">
-  <script type="module" src="./app.js?v=carnecol-horarios-2"></script>
+  <link rel="stylesheet" href="./styles.css?v=carnecol-cabecera-5">
+  <script type="module" src="./app.js?v=carnecol-sesion-3"></script>
 </head>
 <body>
   <div class="shell">
@@ -37,14 +37,14 @@
         <strong id="sidebar-plan-label"></strong>
         <span class="pill" id="sidebar-plan-state"></span>
       </section>
-      <div class="sidebar-bottom"><span class="mode-dot"></span><span id="mode">Modo demostración</span><button id="logout" class="subtle" hidden>Salir</button></div>
+      <div class="sidebar-bottom"><span class="mode-dot"></span><span id="mode">Modo demostración</span></div>
     </aside>
     <div class="content">
       <header class="topbar">
         <div class="breadcrumb"><span id="breadcrumb-business">Oficio</span><span aria-hidden="true">/</span><strong id="breadcrumb-section"></strong></div>
         <div class="topbar-account">
           <span class="pill" id="subscription-badge" hidden></span>
-          <span class="avatar" id="avatar" aria-hidden="true">PM</span>
+          <button type="button" id="logout" class="subtle" hidden>Cerrar sesión</button>
         </div>
       </header>
       <div class="subscription-notice" id="subscription-notice" role="status" hidden>
