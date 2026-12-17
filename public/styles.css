@@ -511,3 +511,18 @@ dialog::backdrop { background: #12261d9c; }
   [data-carnecol] .brand { padding-block: 5px; }
   [data-carnecol] #panel-business-logo { max-width: 106px; }
 }
+
+.topbar-account #logout {
+  min-height: 40px;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--action);
+  white-space: nowrap;
+}
+
+.topbar-account #logout:hover { background: var(--tint); }
+
+@media (max-width: 470px) {
+  .topbar-account #logout { padding-inline: 8px; font-size: 12px; }
+}
