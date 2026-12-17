@@ -573,3 +573,8 @@ nav a svg {
 .offer-time { display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: 6px; }
 .offer-time .field { min-width: 0; font-size: 12px; }
 .offer-time input, .offer-time select { min-width: 0; width: 100%; padding-inline: 6px; }
+
+.offer-calendar { display: grid; grid-template-columns: .9fr 1.4fr .85fr; gap: 6px; }
+.offer-calendar .field { min-width: 0; font-size: 12px; }
+.offer-calendar select { width: 100%; min-width: 0; padding-inline: 6px; }
+.offer-calendar [data-calendar-month] { text-transform: capitalize; }
