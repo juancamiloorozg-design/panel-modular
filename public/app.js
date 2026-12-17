@@ -746,18 +746,40 @@ $('#download-business').addEventListener('click', () => {
 });
 
 const offerMonth = new Intl.DateTimeFormat('es-CO', { month: 'long', timeZone: 'UTC' });
-const bogotaDate = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', timeZone: 'America/Bogota' });
+const offerShortMonth = new Intl.DateTimeFormat('es-CO', { month: 'short', timeZone: 'UTC' });
+const bogotaDate = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'America/Bogota' });
 const calendarOptions = (count, first, selected, label = String) => Array.from({ length: count }, (_, index) => {
   const value = first + index;
   return '<option value="' + value + '"' + (value === selected ? ' selected' : '') + '>' + label(value) + '</option>';
 }).join('');
-const calendarDays = (year, month, day) => '<option value="">Sin fecha</option>' +
+const calendarDays = (year, month, day) => '<option value="">Día</option>' +
   calendarOptions(new Date(Date.UTC(year, month, 0)).getUTCDate(), 1, day);
 
-function offerDateFields(label, key, timestamp, fallbackHour) {
+function offerDateSummary(year, month, day, undated) {
+  if (undated) return 'Sin fecha';
+  if (!day) return 'Elige un día';
+  const short = offerShortMonth.format(new Date(Date.UTC(year, month - 1, 1))).replace('.', '');
+  return day + ' de ' + short.charAt(0).toUpperCase() + short.slice(1) + ', ' + year;
+}
+
+function offerTimeSummary(hour, minute, period) {
+  return String(hour).padStart(2, '0') + ':' + String(minute).padStart(2, '0') + ' ' + period.toUpperCase();
+}
+
+function offerScheduleToggle(kind, text) {
+  const path = kind === 'date'
+    ? '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/>'
+    : '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>';
+  return '<summary class="offer-picker-summary"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">' +
+    path + '</svg><span data-offer-summary="' + kind + '">' + esc(text) + '</span></summary>';
+}
+
+function offerDateFields(label, key, timestamp, fallbackHour, isNew) {
   const [date, time = fallbackHour + ':00'] = (timestamp || '').split('T');
-  const [nowYear, nowMonth] = bogotaDate.format(new Date()).split('-').map(Number);
-  const [year = nowYear, month = nowMonth, day] = date ? date.split('-').map(Number) : [];
+  const today = Object.fromEntries(bogotaDate.formatToParts(new Date()).map(({ type, value }) => [type, Number(value)]));
+  const { year: nowYear, month: nowMonth, day: nowDay } = today;
+  const [year = nowYear, month = nowMonth, day = nowDay] = date ? date.split('-').map(Number) : [];
+  const undated = !date && !(isNew && key === 'starts');
   const firstYear = Math.min(nowYear, year);
   const lastYear = Math.max(nowYear + 10, year);
   const fieldLabel = label.toLowerCase();
@@ -766,25 +788,30 @@ function offerDateFields(label, key, timestamp, fallbackHour) {
   const hourOptions = Array.from({ length: 12 }, (_, index) => index + 1).map(option =>
     '<option value="' + option + '"' + (option === (hour % 12 || 12) ? ' selected' : '') + '>' + option + '</option>'
   ).join('');
-  return '<fieldset class="offer-date"><legend>' + label + '</legend>' +
+  return '<fieldset class="offer-date" data-offer-schedule><legend>' + label + '</legend>' +
+    '<details class="offer-picker">' + offerScheduleToggle('date', offerDateSummary(year, month, day, undated)) +
     '<div class="offer-calendar" data-offer-calendar>' +
     '<label class="field">Día<select data-calendar-day name="' + key + 'Day" aria-label="Día de ' + fieldLabel + '">' + calendarDays(year, month, day) + '</select></label>' +
     '<label class="field">Mes<select data-calendar-month name="' + key + 'Month" aria-label="Mes de ' + fieldLabel + '">' +
     calendarOptions(12, 1, month, value => offerMonth.format(new Date(Date.UTC(2024, value - 1, 1)))) + '</select></label>' +
     '<label class="field">Año<select data-calendar-year name="' + key + 'Year" aria-label="Año de ' + fieldLabel + '">' +
-    calendarOptions(lastYear - firstYear + 1, firstYear, year) + '</select></label></div>' +
+    calendarOptions(lastYear - firstYear + 1, firstYear, year) + '</select></label></div></details>' +
+    '<details class="offer-picker">' + offerScheduleToggle('time', offerTimeSummary(hour % 12 || 12, minute, hour < 12 ? 'am' : 'pm')) +
     '<div class="offer-time">' +
-    '<label class="field">Hora<select name="' + key + 'Hour" aria-label="Hora de ' + label.toLowerCase() + '">' + hourOptions + '</select></label>' +
-    input('Minutos', key + 'Minute', minute, 'aria-label="Minutos de ' + fieldLabel + '" type="number" inputmode="numeric" min="0" max="59" step="1" required') +
-    '<label class="field">Período<select name="' + key + 'Period" aria-label="Período de ' + label.toLowerCase() + '">' +
+    '<label class="field">Hora<select data-offer-hour name="' + key + 'Hour" aria-label="Hora de ' + label.toLowerCase() + '">' + hourOptions + '</select></label>' +
+    input('Minutos', key + 'Minute', minute, 'data-offer-minute aria-label="Minutos de ' + fieldLabel + '" type="number" inputmode="numeric" min="0" max="59" step="1" required') +
+    '<label class="field">Período<select data-offer-period name="' + key + 'Period" aria-label="Período de ' + label.toLowerCase() + '">' +
     '<option value="am"' + (hour < 12 ? ' selected' : '') + '>a. m.</option>' +
     '<option value="pm"' + (hour >= 12 ? ' selected' : '') + '>p. m.</option>' +
-    '</select></label></div></fieldset>';
+    '</select></label></div></details>' +
+    '<label class="offer-no-date"><input type="checkbox" data-offer-undated name="' + key + 'Undated"' +
+    (undated ? ' checked' : '') + '> ' + (key === 'starts' ? 'Sin fecha (de inmediato)' : 'Sin fecha de cierre') + '</label></fieldset>';
 }
 
 function offerDateValue(values, key) {
   const day = values.get(key + 'Day');
-  if (!day) return '';
+  if (values.has(key + 'Undated')) return '';
+  if (!day) throw new Error(key === 'starts' ? 'Elige el día de inicio o marca Sin fecha.' : 'Elige el día de cierre o marca Sin fecha de cierre.');
   const date = values.get(key + 'Year') + '-' + String(values.get(key + 'Month')).padStart(2, '0') + '-' + String(day).padStart(2, '0');
   const hour = Number(values.get(key + 'Hour')) % 12 + (values.get(key + 'Period') === 'pm' ? 12 : 0);
   const minute = String(values.get(key + 'Minute')).padStart(2, '0');
@@ -793,10 +820,10 @@ function offerDateValue(values, key) {
 
 function offerInputs(item) {
   return '<fieldset class="offer-fields"><legend>Publicación</legend>' +
-    '<p class="field-help">Hora de Colombia. Elige mes, año y día. Usa «Sin fecha» para publicar al activar o dejar el cierre abierto.</p>' +
+    '<p class="field-help">Hora de Colombia. Abre la fecha o la hora para editarlas.</p>' +
     '<div class="offer-dates">' +
-    offerDateFields('Inicio', 'starts', item?.startsAt, '08') +
-    offerDateFields('Cierre', 'ends', item?.endsAt, '19') +
+    offerDateFields('Inicio', 'starts', item?.startsAt, '08', !item) +
+    offerDateFields('Cierre', 'ends', item?.endsAt, '19', !item) +
     '</div>' +
     '<label class="field">Dónde se muestra<select name="placement"><option value="list">Listado de promociones</option>' +
     '<option value="popup"' + (item?.placement === 'popup' ? ' selected' : '') + '>Ventana emergente</option></select></label>' +
@@ -829,12 +856,22 @@ async function encodeOfferImage(file) {
 
 editor.addEventListener('change', async event => {
   const field = event.target;
-  if (field.matches('[data-calendar-month], [data-calendar-year]')) {
-    const calendar = field.closest('[data-offer-calendar]');
-    const day = calendar.querySelector('[data-calendar-day]');
-    const month = Number(calendar.querySelector('[data-calendar-month]').value);
-    const year = Number(calendar.querySelector('[data-calendar-year]').value);
-    day.innerHTML = calendarDays(year, month, Number(day.value));
+  const schedule = field.closest('[data-offer-schedule]');
+  if (schedule) {
+    const day = schedule.querySelector('[data-calendar-day]');
+    const month = Number(schedule.querySelector('[data-calendar-month]').value);
+    const year = Number(schedule.querySelector('[data-calendar-year]').value);
+    const undated = schedule.querySelector('[data-offer-undated]');
+    if (field.matches('[data-calendar-month], [data-calendar-year]')) {
+      day.innerHTML = calendarDays(year, month, Number(day.value));
+    }
+    if (field.closest('[data-offer-calendar]')) undated.checked = false;
+    schedule.querySelector('[data-offer-summary="date"]').textContent = offerDateSummary(year, month, Number(day.value), undated.checked);
+    schedule.querySelector('[data-offer-summary="time"]').textContent = offerTimeSummary(
+      schedule.querySelector('[data-offer-hour]').value,
+      schedule.querySelector('[data-offer-minute]').value,
+      schedule.querySelector('[data-offer-period]').value
+    );
     return;
   }
   if (field.name !== 'offerImage' || !field.files[0]) return;
