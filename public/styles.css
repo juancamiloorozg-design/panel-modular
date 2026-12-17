@@ -526,3 +526,37 @@ dialog::backdrop { background: #12261d9c; }
 @media (max-width: 470px) {
   .topbar-account #logout { padding-inline: 8px; font-size: 12px; }
 }
+
+.nav-divider {
+  width: auto;
+  margin: 8px 10px;
+  border: 0;
+  border-top: 1px solid #ffffff26;
+}
+
+nav a svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+  margin-inline: auto;
+}
+
+[data-carnecol] .workspace:not(:has(#business-picker:not([hidden]))) {
+  display: none;
+}
+
+[data-carnecol] aside nav a[aria-current] {
+  background: color-mix(in srgb, var(--oficio-marca-principal) 55%, #28191b);
+  box-shadow: inset 3px 0 var(--oficio-marca-acento);
+}
+
+@media (min-width: 769px) {
+  [data-carnecol] .sidebar-bottom {
+    margin-top: auto;
+    padding: 14px 10px 4px;
+    border-top: 1px solid #ffffff26;
+    color: #e5d5d4;
+  }
+
+  [data-carnecol] .sidebar-bottom .mode-dot { display: none; }
+}
