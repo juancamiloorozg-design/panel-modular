@@ -493,7 +493,7 @@ function render() {
     $('#mode').textContent = 'Cuenta de Oficio';
     $('#breadcrumb-business').textContent = 'Oficio';
     $('#breadcrumb-section').textContent = 'Nuevo negocio';
-    $('#avatar').textContent = 'O';
+
     main.innerHTML = pageTitle('Configura tu negocio', 'Crea tu espacio para guardar tus datos y conectar tu catálogo.') +
       '<section class="card collection-empty"><h2>Crea tu negocio</h2><p>Empieza desde cero o elige una plantilla que puedas adaptar a tu actividad.</p>' +
       '<button class="primary" type="button" data-create-business>Crear negocio</button></section>';
@@ -517,7 +517,7 @@ function render() {
   renderNavigation(allowed, labels);
   $('#breadcrumb-business').textContent = business.name;
   $('#breadcrumb-section').textContent = labels[section];
-  $('#avatar').textContent = initials(business.name);
+
   $('#mode').textContent = store.modeLabel;
   $('#logout').hidden = !capabilities.logout;
   $('#create-business').hidden = true;
