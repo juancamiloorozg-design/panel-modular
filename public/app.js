@@ -74,6 +74,36 @@ function setupGuide(business, labels, keys, active) {
 
 const editPencil = '<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m4 20 4.5-1 11-11a2.1 2.1 0 0 0-3-3l-11 11L4 20Zm10-13 3 3"/></svg>';
 
+const fotosCatalogoCarnecol = new Map(Object.entries({
+  "Lomo fino": "lomo-fino",
+  "Punta de anca": "punta-de-anca",
+  "Carne molida especial": "carne-molida",
+  "Costilla de res": "costilla-de-res",
+  "Chuleta ahumada": "chuleta-ahumada",
+  "Costilla de cerdo": "costilla-de-cerdo",
+  "Lomo de cerdo": "lomo-de-cerdo",
+  "Pechuga de pollo": "pechuga-de-pollo",
+  "Muslos de pollo": "muslos-de-pollo",
+  "Pollo entero": "pollo-entero",
+  "Chorizo": "chorizo",
+  "Butifarra": "butifarra",
+  "Filete de tilapia": "filete-de-tilapia",
+  "Salmón en filete": "salmon-en-filete",
+  "Tilapia entera": "tilapia-entera",
+  "Camarones": "camarones",
+  "Trucha entera": "trucha-entera",
+  "Huevos AA x30": "huevos-aa",
+  "Huevos A x12": "huevos-a",
+  "Leche entera 1 L": "leche-entera",
+  "Leche deslactosada 1 L": "leche-deslactosada",
+  "Punta de anca (prueba)": "punta-de-anca"
+}));
+
+function productImage(business, item) {
+  const original = esSitioCarnecol(business.siteUrl) && fotosCatalogoCarnecol.get(item?.name);
+  return item?.image || (original ? tiendaCarnecolRevision + '/productos/' + original + '.webp' : '');
+}
+
 function rowTable(business, key, entries, editable, compactActions = false) {
   const valueLabel = { catalog: 'Precio', offers: 'Descuento', branches: 'Horario' }[key];
   const detailLabel = { catalog: 'Categoría', offers: 'Descripción', branches: 'Dirección' }[key];
@@ -81,7 +111,9 @@ function rowTable(business, key, entries, editable, compactActions = false) {
   return '<div class="table-wrap" tabindex="0" role="region" aria-label="Tabla de registros"><table><thead><tr><th>Nombre</th><th>' + detailLabel + '</th><th>' + valueLabel + '</th>' +
     headers.map(([label]) => '<th>' + esc(label) + '</th>').join('') +
     (key === 'branches' ? '<th>WhatsApp</th>' : '') + '<th>Estado</th>' + (editable ? '<th><span class="sr">Acciones</span></th>' : '') + '</tr></thead><tbody>' +
-    entries.map(item => '<tr><td>' + (key === 'catalog' && item.image ? '<img src="' + esc(item.image) + '" width="40" height="40" alt="" style="object-fit:cover;border-radius:6px;vertical-align:middle;margin-right:8px">' : '') + '<strong>' + esc(item.name) + '</strong></td><td>' + esc(item.detail || '—') +
+    entries.map(item => {
+      const photo = key === 'catalog' ? productImage(business, item) : '';
+      return '<tr><td>' + (photo ? '<img loading="lazy" src="' + esc(photo) + '" width="40" height="40" alt="" style="object-fit:cover;border-radius:6px;vertical-align:middle;margin-right:8px">' : '') + '<strong>' + esc(item.name) + '</strong></td><td>' + esc(item.detail || '—') +
       '</td><td>' + displayValue(key, item.value) + '</td>' +
       headers.map(([, field]) => '<td>' + esc(item[field] || '—') + '</td>').join('') +
       (key === 'branches' ? '<td>' + esc(whatsappLocal(item.extra || (esSitioCarnecol(business.siteUrl) ? telefonosCarnecol[item.name] : '')) || '—') + '</td>' : '') +
@@ -89,7 +121,8 @@ function rowTable(business, key, entries, editable, compactActions = false) {
       (editable ? '<td><button type="button" class="subtle' + (compactActions ? ' edit-icon' : '') +
         '" data-edit="' + esc(item.id) + '" data-edit-module="' + key + '" aria-label="Editar ' + esc(item.name) + '">' +
         (compactActions ? editPencil : 'Editar') + '</button></td>' : '') +
-      '</tr>').join('') + '</tbody></table></div>';
+      '</tr>';
+    }).join('') + '</tbody></table></div>';
 }
 
 function summary(business, labels) {
@@ -852,11 +885,11 @@ function offerInputs(item) {
     recordImageInput(item, 'Subir imagen', 'Vista previa del afiche') + '</fieldset>';
 }
 
-function recordImageInput(item, label, alt) {
+function recordImageInput(item, label, alt, image = item?.image) {
   return '<label class="field">' + label + '<input type="file" name="offerImage" accept="image/jpeg,image/png,image/webp"></label>' +
     '<p class="field-help">JPG, PNG o WebP de hasta 8 MB.</p>' +
     '<img class="offer-preview" style="max-width:100%;max-height:240px;object-fit:contain" alt="' + alt + '"' +
-    (item?.image ? ' src="' + esc(item.image) + '"' : ' hidden') + '>' +
+    (image ? ' src="' + esc(image) + '"' : ' hidden') + '>' +
     '<label class="record-status"' + (item?.image ? '' : ' hidden') + '><input type="checkbox" name="removeOfferImage"> Quitar imagen guardada</label>';
 }
 
@@ -928,7 +961,7 @@ function showEditor(id, key = section) {
     input(fields[0], 'detail', item?.detail, 'maxlength="160"') + input(fields[1], 'value', item?.value, fields[2]) +
     (key === 'catalog' ? visibleFields(business).map(([label, field]) => input(label, field, item?.[field], 'maxlength="160"')).join('') : '') +
     (key === 'offers' ? offerInputs(item) : '') +
-    (key === 'catalog' ? recordImageInput(item, item?.image ? 'Reemplazar foto del producto' : 'Subir foto del producto', 'Vista previa del producto') : '') +
+    (key === 'catalog' ? recordImageInput(item, productImage(business, item) ? 'Reemplazar foto del producto' : 'Subir foto del producto', 'Vista previa del producto', productImage(business, item)) : '') +
     (key === 'branches' ? input('WhatsApp de la sede', 'extra', whatsappLocal(item?.extra || (esSitioCarnecol(business.siteUrl) ? telefonosCarnecol[item?.name] : '')), 'type="tel" inputmode="tel" maxlength="30" placeholder="300 123 4567"') +
       '<p class="field-help">Escribe los 10 dígitos del celular. Si dejas el campo vacío, la tienda de revisión conserva su número original.</p>' : '') +
     '<label class="record-status"><input type="checkbox" name="active"' + (item?.active !== false ? ' checked' : '') + '> Activo</label>' +
