@@ -132,12 +132,21 @@ function summary(business, labels) {
     '<div class="overview-grid with-sides">' + table + qr + '</div>' + setupGuide(business, labels, keys, active);
 }
 
+const horarioCarnecol = '7:00 a. m. a 7:00 p. m.';
+
+function sedeCarnecolSinHorario(sede) {
+  return sede.value === 'Por confirmar' && sedesCarnecol.some(([name, detail]) =>
+    sede.name === name && sede.detail === detail);
+}
+
 function collection(business, key, label) {
   const editable = access(role, key) && !subscriptionReadOnly();
   const actions = editable ? '<div class="section-actions">' +
     (key === 'catalog' ? '<button type="button" class="subtle" id="open-csv">Importar CSV</button>' : '') +
-      (key === 'branches' && role === 'admin' && esSitioCarnecol(business.siteUrl) && !business.branches.length
-        ? '<button type="button" class="subtle" id="import-carnecol-branches">Cargar sedes de Carnecol</button>' : '') +
+      (key === 'branches' && role === 'admin' && esSitioCarnecol(business.siteUrl) &&
+        (!business.branches.length || business.branches.some(sedeCarnecolSinHorario))
+        ? '<button type="button" class="subtle" id="import-carnecol-branches">' +
+          (business.branches.length ? 'Aplicar horario a las sedes pendientes' : 'Cargar sedes de Carnecol') + '</button>' : '') +
       newRecordButton(key) + '</div>' : '';
   if (!business[key].length) {
     return pageTitle(label, 'Gestiona los registros de ' + business.name + '.', actions) +
@@ -625,18 +634,25 @@ const sedesCarnecol = [
 async function importarSedesCarnecol(boton) {
   const negocio = current();
   if (!negocio || role !== 'admin' || !esSitioCarnecol(negocio.siteUrl) ||
-      negocio.branches.length || subscriptionReadOnly() || saving) return;
+      subscriptionReadOnly() || saving) return;
+
+  const existentes = negocio.branches;
+  const pendientes = existentes.filter(sedeCarnecolSinHorario).length;
+  if (existentes.length && !pendientes) return;
 
   boton.disabled = true;
   saving = true;
   try {
-    const branches = sedesCarnecol.map(([name, detail]) => ({
-      id: crypto.randomUUID(), name, detail, value: 'Por confirmar', active: true,
+    const branches = existentes.length ? existentes.map(sede =>
+      sedeCarnecolSinHorario(sede) ? { ...sede, value: horarioCarnecol } : sede
+    ) : sedesCarnecol.map(([name, detail]) => ({
+      id: crypto.randomUUID(), name, detail, value: horarioCarnecol, active: true,
       extra: '', extraTwo: '', extraThree: '',
     }));
     await store.saveBusiness({ ...negocio, branches }, 'branches', negocio.version);
     render();
-    notice('Se cargaron ' + branches.length + ' sedes de Carnecol.');
+    notice(existentes.length ? 'Se actualizó el horario de ' + pendientes + ' sedes.' :
+      'Se cargaron ' + branches.length + ' sedes de Carnecol.');
   } catch (error) {
     notice(error.message, true);
   } finally {
