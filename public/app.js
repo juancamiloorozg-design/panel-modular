@@ -1,4 +1,4 @@
-import { moduleKeys, moduleLabels, access, brandPalettes, businessSettings, businessDraftIssues, catalogFields, recordFields, validLogo, websiteDefaults, offerStatus, offerImageLimit, offerImagesBudget, normalizeBranchWhatsapp, publicWebsite, validateWebsite, templateOptions } from './model.js';
+import { moduleKeys, moduleLabels, access, brandPalettes, businessSettings, businessDraftIssues, catalogFields, recordFields, validLogo, websiteDefaults, offerStatus, offerImageLimit, productImageLimit, offerImagesBudget, normalizeBranchWhatsapp, publicWebsite, validateWebsite, templateOptions } from './model.js';
 import { createStore, inactiveSubscription } from './store.js';
 import { maxCsvLength, parseCatalogCsv } from './catalog-csv.js';
 import { drawQr } from './qr.js';
@@ -81,7 +81,7 @@ function rowTable(business, key, entries, editable, compactActions = false) {
   return '<div class="table-wrap" tabindex="0" role="region" aria-label="Tabla de registros"><table><thead><tr><th>Nombre</th><th>' + detailLabel + '</th><th>' + valueLabel + '</th>' +
     headers.map(([label]) => '<th>' + esc(label) + '</th>').join('') +
     (key === 'branches' ? '<th>WhatsApp</th>' : '') + '<th>Estado</th>' + (editable ? '<th><span class="sr">Acciones</span></th>' : '') + '</tr></thead><tbody>' +
-    entries.map(item => '<tr><td><strong>' + esc(item.name) + '</strong></td><td>' + esc(item.detail || '—') +
+    entries.map(item => '<tr><td>' + (key === 'catalog' && item.image ? '<img src="' + esc(item.image) + '" width="40" height="40" alt="" style="object-fit:cover;border-radius:6px;vertical-align:middle;margin-right:8px">' : '') + '<strong>' + esc(item.name) + '</strong></td><td>' + esc(item.detail || '—') +
       '</td><td>' + displayValue(key, item.value) + '</td>' +
       headers.map(([, field]) => '<td>' + esc(item[field] || '—') + '</td>').join('') +
       (key === 'branches' ? '<td>' + esc(item.extra || (esSitioCarnecol(business.siteUrl) ? telefonosCarnecol[item.name] : '') || '—') + '</td>' : '') +
@@ -845,26 +845,31 @@ function offerInputs(item) {
     '</div>' +
     '<label class="field">Dónde se muestra<select name="placement"><option value="list">Listado de promociones</option>' +
     '<option value="popup"' + (item?.placement === 'popup' ? ' selected' : '') + '>Ventana emergente</option></select></label>' +
-    '<label class="field">Subir imagen<input type="file" name="offerImage" accept="image/jpeg,image/png,image/webp"></label>' +
-    '<p class="field-help">Selecciona un archivo JPG, PNG o WebP de hasta 8 MB.</p>' +
-    '<img class="offer-preview" alt="Vista previa del afiche"' + (item?.image ? ' src="' + esc(item.image) + '"' : ' hidden') + '>' +
-    '<label class="record-status"' + (item?.image ? '' : ' hidden') + '><input type="checkbox" name="removeOfferImage"> Quitar imagen guardada</label></fieldset>';
+    recordImageInput(item, 'Subir imagen', 'Vista previa del afiche') + '</fieldset>';
 }
 
-async function encodeOfferImage(file) {
+function recordImageInput(item, label, alt) {
+  return '<label class="field">' + label + '<input type="file" name="offerImage" accept="image/jpeg,image/png,image/webp"></label>' +
+    '<p class="field-help">JPG, PNG o WebP de hasta 8 MB.</p>' +
+    '<img class="offer-preview" style="max-width:100%;max-height:240px;object-fit:contain" alt="' + alt + '"' +
+    (item?.image ? ' src="' + esc(item.image) + '"' : ' hidden') + '>' +
+    '<label class="record-status"' + (item?.image ? '' : ' hidden') + '><input type="checkbox" name="removeOfferImage"> Quitar imagen guardada</label>';
+}
+
+async function encodeOfferImage(file, limit) {
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024) {
     throw new Error('Selecciona una imagen JPG, PNG o WebP de hasta 8 MB.');
   }
   const bitmap = await createImageBitmap(file).catch(() => { throw new Error('No se pudo leer la imagen.'); });
   const canvas = document.createElement('canvas');
   try {
-    for (const size of [1100, 850, 640, 480]) {
+    for (const size of [1100, 850, 640, 480, 360]) {
       const scale = Math.min(1, size / Math.max(bitmap.width, bitmap.height));
       canvas.width = Math.max(1, Math.round(bitmap.width * scale));
       canvas.height = Math.max(1, Math.round(bitmap.height * scale));
       canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       const image = canvas.toDataURL('image/webp', .82);
-      if (image.startsWith('data:image/webp;') && image.length <= offerImageLimit) return image;
+      if (image.startsWith('data:image/webp;') && image.length <= limit) return image;
     }
   } finally {
     bitmap.close();
@@ -891,7 +896,7 @@ editor.addEventListener('change', async event => {
   field.setCustomValidity('');
   if (button) button.disabled = true;
   try {
-    const image = await encodeOfferImage(file);
+    const image = await encodeOfferImage(file, editor.dataset.section === 'catalog' ? productImageLimit : offerImageLimit);
     if (!form.isConnected || field.files[0] !== file) return;
     preview.src = image;
     preview.hidden = false;
@@ -919,6 +924,7 @@ function showEditor(id, key = section) {
     input(fields[0], 'detail', item?.detail, 'maxlength="160"') + input(fields[1], 'value', item?.value, fields[2]) +
     (key === 'catalog' ? visibleFields(business).map(([label, field]) => input(label, field, item?.[field], 'maxlength="160"')).join('') : '') +
     (key === 'offers' ? offerInputs(item) : '') +
+    (key === 'catalog' ? recordImageInput(item, item?.image ? 'Reemplazar foto del producto' : 'Subir foto del producto', 'Vista previa del producto') : '') +
     (key === 'branches' ? input('WhatsApp de la sede', 'extra', item?.extra || (esSitioCarnecol(business.siteUrl) ? telefonosCarnecol[item?.name] : ''), 'type="tel" inputmode="tel" maxlength="30" placeholder="300 123 4567"') +
       '<p class="field-help">Usa un celular colombiano. Si dejas el campo vacío, la tienda de revisión conserva su número original.</p>' : '') +
     '<label class="record-status"><input type="checkbox" name="active"' + (item?.active !== false ? ' checked' : '') + '> Activo</label>' +
@@ -986,11 +992,17 @@ async function updateCollection(form, deleting = false) {
       const startsAt = offerDateValue(values, 'starts');
       const endsAt = offerDateValue(values, 'ends');
       if (startsAt && endsAt && endsAt <= startsAt) throw new Error('La fecha de cierre debe ser posterior a la de inicio.');
+      Object.assign(item, { startsAt, endsAt, placement: String(values.get('placement') ?? 'list') });
+    }
+    if ((key === 'offers' || key === 'catalog') && !deleting) {
       const file = values.get('offerImage');
-      const image = file?.size ? await encodeOfferImage(file) : values.has('removeOfferImage') ? '' : previous?.image ?? '';
-      const others = business.offers.filter(offer => offer.id !== id).reduce((sum, offer) => sum + (offer.image?.length ?? 0), 0);
-      if (others + image.length > offerImagesBudget) throw new Error('El espacio de afiches está lleno. Quita una imagen anterior para guardar esta promoción.');
-      Object.assign(item, { startsAt, endsAt, image, placement: String(values.get('placement') ?? 'list') });
+      const limit = key === 'catalog' ? productImageLimit : offerImageLimit;
+      const image = file?.size ? await encodeOfferImage(file, limit) : values.has('removeOfferImage') ? '' : previous?.image ?? '';
+      const others = ['catalog', 'offers'].reduce((total, module) => total + business[module]
+        .filter(record => module !== key || record.id !== id)
+        .reduce((sum, record) => sum + (record.image?.length ?? 0), 0), 0);
+      if (others + image.length > offerImagesBudget) throw new Error('El espacio de imágenes está lleno. Quita una imagen anterior para guardar.');
+      item.image = image;
     }
     const records = deleting ? business[key].filter(entry => entry.id !== id) :
       id ? business[key].map(entry => entry.id === id ? item : entry) : [...business[key], item];

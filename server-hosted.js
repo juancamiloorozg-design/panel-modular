@@ -217,7 +217,7 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
       next.modules = pick(next.modules, modules);
     } else {
       if (!Array.isArray(data?.[section])) throw badData();
-      next[section] = data[section].map(item => pick(item, ['id', 'name', 'detail', 'value', 'active', ...recordFields, ...(section === 'offers' ? offerFields : [])]));
+      next[section] = data[section].map(item => pick(item, ['id', 'name', 'detail', 'value', 'active', ...recordFields, ...(section === 'offers' ? offerFields : section === 'catalog' ? ['image'] : [])]));
     }
     if (next.website) delete next.website.key;
     if (!validateBusiness(next, id)) throw badData();

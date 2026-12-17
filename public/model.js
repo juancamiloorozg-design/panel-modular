@@ -93,7 +93,13 @@ export function newBusiness(id, name, template) {
 }
 
 export const offerImageLimit = 100000;
-export const offerImagesBudget = 1000000;
+export const productImageLimit = 45000;
+export const offerImagesBudget = 1300000;
+
+function validRecordImage(image = '', limit = offerImageLimit) {
+  return typeof image === 'string' && image.length <= limit &&
+    (!image || /^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(image));
+}
 export const offerFields = ['image', 'startsAt', 'endsAt', 'placement'];
 
 function validOfferDate(value) {
@@ -105,8 +111,7 @@ function validOfferDate(value) {
 
 function validOffer(item) {
   const { image = '', startsAt = '', endsAt = '', placement = 'list' } = item;
-  return typeof image === 'string' && image.length <= offerImageLimit &&
-    (!image || /^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(image)) &&
+  return validRecordImage(image) &&
     validOfferDate(startsAt) && validOfferDate(endsAt) &&
     (!startsAt || !endsAt || startsAt < endsAt) && ['list', 'popup'].includes(placement);
 }
@@ -135,9 +140,11 @@ export function validateBusiness(input, id) {
   if (!str(input.summaryText ?? '', 160)) return false;
   if (input.logo && !validLogo(input.logo)) return false;
   if (input.siteUrl !== undefined && (!str(input.siteUrl, 500) || (input.siteUrl && !validHttpsUrl(input.siteUrl)))) return false;
-  if (Array.isArray(input.offers) && input.offers.length <= 500 &&
-      (!input.offers.every(item => item && validOffer(item)) ||
-        input.offers.reduce((size, item) => size + (item.image?.length ?? 0), 0) > offerImagesBudget)) return false;
+  if (!Array.isArray(input.catalog) || !Array.isArray(input.offers) ||
+      input.catalog.length > 500 || input.offers.length > 500 ||
+      !input.catalog.every(item => item && validRecordImage(item.image, productImageLimit)) ||
+      !input.offers.every(item => item && validOffer(item)) ||
+      [...input.catalog, ...input.offers].reduce((size, item) => size + (item.image?.length ?? 0), 0) > offerImagesBudget) return false;
   return moduleKeys.every(key => typeof input.modules?.[key] === 'boolean' &&
     Array.isArray(input[key]) && input[key].length <= 500 &&
     new Set(input[key].map(item => item?.id)).size === input[key].length &&
@@ -183,6 +190,7 @@ export function publicWebsite(business, settings) {
       title: business.catalogLabel,
       items: business.catalog.filter(item => item.active).map(item => ({
         name: item.name, category: item.detail, price: item.value,
+        ...(item.image ? { image: item.image } : {}),
         fields: settings.customFields ? catalogFields.flatMap((field, index) =>
           business[field] && item[recordFields[index]] ? [{ label: business[field], value: item[recordFields[index]] }] : []) : [],
       })),
