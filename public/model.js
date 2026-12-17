@@ -183,7 +183,7 @@ export function publicWebsite(business, settings) {
     offers: settings.offers && business.modules.offers ? business.offers.filter(item => offerStatus(item) === 'Vigente').map(item => ({
       name: item.name, description: item.detail, discount: item.value,
       ...(item.image ? { image: item.image } : {}),
-      ...(item.placement === 'popup' ? { placement: 'popup' } : {}),
+      ...(item.placement === 'popup' ? { placement: 'popup', id: item.id, ...(item.endsAt ? { endsAt: item.endsAt + ':00-05:00' } : {}) } : {}),
     })) : null,
     branches: settings.branches && business.modules.branches ? business.branches.filter(item => item.active).map(item => ({
       name: item.name, address: item.detail, hours: item.value,
