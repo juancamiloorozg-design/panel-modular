@@ -412,6 +412,15 @@ function downloadJson(data, name) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+const dibujosMenu = {
+  home: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  catalog: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h6"/>',
+  offers: '<path d="M3 4h8l10 10-7 7L3 10z"/><circle cx="7.5" cy="8" r="1"/>',
+  branches: '<path d="M20 10c0 5-8 11-8 11s-8-6-8-11a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>',
+  settings: '<path d="M4 6h16M4 12h16M4 18h16"/><path d="M8 3v6M16 9v6M10 15v6"/>',
+  website: '<path d="M13 5h6v6m0-6-8 8m-1-7H6a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-4"/>',
+};
+
 function renderNavigation(allowed, labels) {
   const desktop = {
     ...labels,
@@ -420,10 +429,20 @@ function renderNavigation(allowed, labels) {
   };
   const mobile = { home: 'Resumen', catalog: labels.catalog === 'Productos' ? 'Catálogo' : labels.catalog,
     branches: labels.branches, settings: 'Config.' };
-  const link = (key, label) => '<a href="#' + (key === 'home' ? 'inicio' : key) + '" aria-label="' + esc(desktop[key]) + '"' +
-    (key === section ? ' aria-current="page"' : '') + '><span aria-hidden="true">' + symbols[key] + '</span>' +
-    '<span class="nav-label">' + esc(label) + '</span></a>';
-  $('#nav').innerHTML = allowed.map(key => link(key, desktop[key])).join('');
+  const link = (key, label) => {
+    const dibujo = dibujosMenu[key];
+    const icono = dibujo
+      ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' + dibujo + '</svg>'
+      : symbols[key];
+    return '<a href="#' + (key === 'home' ? 'inicio' : key) + '" aria-label="' + esc(desktop[key]) + '"' +
+    (key === section ? ' aria-current="page"' : '') + '><span aria-hidden="true">' + icono + '</span>' +
+      '<span class="nav-label">' + esc(label) + '</span></a>';
+  };
+  const configuracion = allowed.filter(key => key === 'settings' || key === 'website');
+  const operacion = allowed.filter(key => !configuracion.includes(key));
+  $('#nav').innerHTML = operacion.map(key => link(key, desktop[key])).join('') +
+    (operacion.length && configuracion.length ? '<hr class="nav-divider">' : '') +
+    configuracion.map(key => link(key, desktop[key])).join('');
   const extra = allowed.filter(key => !Object.hasOwn(mobile, key));
   $('#mobile-nav').hidden = false;
   $('#mobile-nav').innerHTML = allowed.filter(key => Object.hasOwn(mobile, key)).map(key => link(key, mobile[key])).join('') +
