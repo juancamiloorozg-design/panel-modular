@@ -135,7 +135,10 @@ function summary(business, labels) {
 function collection(business, key, label) {
   const editable = access(role, key) && !subscriptionReadOnly();
   const actions = editable ? '<div class="section-actions">' +
-    (key === 'catalog' ? '<button type="button" class="subtle" id="open-csv">Importar CSV</button>' : '') + newRecordButton(key) + '</div>' : '';
+    (key === 'catalog' ? '<button type="button" class="subtle" id="open-csv">Importar CSV</button>' : '') +
+      (key === 'branches' && role === 'admin' && esSitioCarnecol(business.siteUrl) && !business.branches.length
+        ? '<button type="button" class="subtle" id="import-carnecol-branches">Cargar sedes de Carnecol</button>' : '') +
+      newRecordButton(key) + '</div>' : '';
   if (!business[key].length) {
     return pageTitle(label, 'Gestiona los registros de ' + business.name + '.', actions) +
       '<section class="card collection-empty"><h2>' + (key === 'catalog' ? 'Tu catálogo está vacío' : 'Todavía no hay ' + label.toLocaleLowerCase('es')) + '</h2>' +
@@ -160,6 +163,8 @@ function input(label, name, value, attrs = '') {
 }
 
 function settings(business) {
+  const conectada = esSitioCarnecol(business.siteUrl) &&
+    business.logo === tiendaCarnecolRevision + '/img/logo-carnecol.png';
   const labels = moduleLabels(business);
   const modules = [
     ['catalog', 'catalogLabel', 'Catálogo', 'Productos, servicios y precios', '▤'],
@@ -170,7 +175,7 @@ function settings(business) {
     '<form id="settings-form" class="customization settings-layout"><div class="settings-stack">' +
     '<section class="card settings-card settings-section" aria-labelledby="settings-identity">' +
       '<header><h2 id="settings-identity">Identidad y marca</h2><p>Estos cambios se reflejan en el resumen del negocio.</p></header>' +
-      '<div class="fields">' +
+      '<details' + (conectada ? '' : ' open') + '><summary>Editar identidad</summary><div style="margin-top:16px" class="fields">' +
       input('Nombre del negocio', 'name', business.name, 'required maxlength="90"') +
       input('Tipo de negocio', 'industry', business.industry, 'maxlength="90"') +
       input('Descripción en el resumen', 'summaryText', business.summaryText, 'maxlength="160" placeholder="Una frase sobre tu negocio"') +
@@ -180,13 +185,13 @@ function settings(business) {
       brandPalettes.map(([hex, name]) => '<button type="button" data-brand-color="' + hex +
         '" class="settings-swatch" style="--swatch:' + hex + '"><span aria-hidden="true"></span>' + esc(name) + '</button>').join('') +
       '</div><div class="settings-color-value">' + input('Color personalizado', 'color', business.color, 'type="color"') +
-      '<output id="settings-color-code" aria-label="Código hexadecimal"></output></div></div></section>' +
+      '<output id="settings-color-code" aria-label="Código hexadecimal"></output></div></div></details></section>' +
     '<section class="card settings-card settings-section" aria-labelledby="settings-contact">' +
       '<header><h2 id="settings-contact">Contacto y sitio web</h2><p>Datos de contacto del negocio y enlace para el código QR.</p></header><div class="fields">' +
       input('Correo', 'email', business.email, 'type="email" maxlength="90"') +
       input('WhatsApp o teléfono', 'phone', business.phone, 'type="tel" maxlength="90"') +
       input('Sitio web del negocio', 'siteUrl', business.siteUrl, 'type="url" maxlength="500" placeholder="https://tu-negocio.com" pattern="https://.+"') +
-      '<div><button type="button" class="subtle" id="import-carnecol-identity">Cargar identidad de la página</button><p id="identity-import-status" role="status"></p></div>' +
+      '<div><button type="button" class="subtle" id="import-carnecol-identity">' + (conectada ? 'Actualizar desde la web' : 'Cargar identidad de la página') + '</button><p id="identity-import-status" role="status"></p></div>' +
       '</div></section>' +
     '<section class="card settings-card settings-section" aria-labelledby="settings-modules">' +
       '<header><h2 id="settings-modules">Menú del panel</h2><p>Activa los módulos que usas y cambia el nombre con el que aparecen.</p></header>' +
@@ -588,6 +593,58 @@ async function confirmCsv(form) {
   });
 }
 
+const sedesCarnecol = [
+  ["7 de Abril","Calle 51B #9 Sur-24, Barranquilla"],
+  ["Arenosa","Carrera 43 #69-176, Barranquilla"],
+  ["Arenosita","Carrera 43 #69-158, Barranquilla"],
+  ["Caribe Verde","Carrera 9G #110-187 (Local 20/21), Barranquilla"],
+  ["Cerdo Barato","Calle 84 #43B-54, Barranquilla"],
+  ["Cordialidad","Calle 47 #16-96, Barranquilla"],
+  ["El Golf","Carrera 64 #81-62, Barranquilla"],
+  ["La 91","Carrera 43 #90-76, Barranquilla"],
+  ["La Playa","Carrera 10 #92-6 (Local 1), Barranquilla"],
+  ["Las Nieves","Calle 26 #19-04, Barranquilla"],
+  ["Murillo","Calle 45 #7G-14, Barranquilla"],
+  ["Paraiso","Carrera 76B #80-5 (Local 1), Barranquilla"],
+  ["La 30","Carrera 40 #30-13, Barranquilla"],
+  ["San Felipe","Calle 70C #24C-53, Barranquilla"],
+  ["San José","Carrera 21 #41-61, Barranquilla"],
+  ["Silencio","Calle 75B #26C-72 (Local 1), Barranquilla"],
+  ["Villa Campestre","Calle 3A #25-203 (Local 4, Lote 7B), Barranquilla"],
+  ["Villa Carolina","Carrera 65 #86-191 (Local 104), Barranquilla"],
+  ["Alto Prado","Calle 79 con Carrera 50-71, Barranquilla"],
+  ["Boston","Carrera 44 #58-02, Barranquilla"],
+  ["El Recreo","Calle 51 #41-59, Barranquilla"],
+  ["Las Mercedes","Carrera 38 #76-11, Barranquilla"],
+  ["Puerto Colombia","Carrera 10 #4-81, Puerto Colombia"],
+  ["Gaira","Calle 6 #11-32, Santa Marta"],
+  ["Santa Marta Mercado","Calle 12 #8-79, Santa Marta"],
+  ["Yucal","Carrera 66 #41-25, Santa Marta"],
+];
+
+async function importarSedesCarnecol(boton) {
+  const negocio = current();
+  if (!negocio || role !== 'admin' || !esSitioCarnecol(negocio.siteUrl) ||
+      negocio.branches.length || subscriptionReadOnly() || saving) return;
+
+  boton.disabled = true;
+  saving = true;
+  try {
+    const branches = sedesCarnecol.map(([name, detail]) => ({
+      id: crypto.randomUUID(), name, detail, value: 'Por confirmar', active: true,
+      extra: '', extraTwo: '', extraThree: '',
+    }));
+    await store.saveBusiness({ ...negocio, branches }, 'branches', negocio.version);
+    render();
+    notice('Se cargaron ' + branches.length + ' sedes de Carnecol.');
+  } catch (error) {
+    notice(error.message, true);
+  } finally {
+    saving = false;
+    boton.disabled = false;
+  }
+}
+
 function downloadQr() {
   const canvas = $('#business-qr');
   const name = current().name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -786,6 +843,11 @@ main.addEventListener('error', event => {
 }, true);
 
 main.addEventListener('click', async event => {
+  const importarSedes = event.target.closest('#import-carnecol-branches');
+  if (importarSedes) {
+    await importarSedesCarnecol(importarSedes);
+    return;
+  }
   if (event.target.closest('#import-carnecol-identity')) {
     await importarIdentidadCarnecol($('#settings-form'));
     return;
