@@ -745,12 +745,39 @@ $('#download-business').addEventListener('click', () => {
   downloadJson(snapshot, 'oficio-' + business.id);
 });
 
+function offerDateFields(label, key, timestamp, fallbackHour) {
+  const [date, time = fallbackHour + ':00'] = (timestamp || '').split('T');
+  const [hourText, minute] = time.split(':');
+  const hour = Number(hourText);
+  const hourOptions = Array.from({ length: 12 }, (_, index) => index + 1).map(option =>
+    '<option value="' + option + '"' + (option === (hour % 12 || 12) ? ' selected' : '') + '>' + option + '</option>'
+  ).join('');
+  return '<fieldset class="offer-date"><legend>' + label + '</legend>' +
+    input('Fecha de ' + label.toLowerCase(), key + 'Date', date, 'type="date"') +
+    '<div class="offer-time">' +
+    '<label class="field">Hora<select name="' + key + 'Hour" aria-label="Hora de ' + label.toLowerCase() + '">' + hourOptions + '</select></label>' +
+    input('Minutos de ' + label.toLowerCase(), key + 'Minute', minute, 'type="number" inputmode="numeric" min="0" max="59" step="1" required') +
+    '<label class="field">Período<select name="' + key + 'Period" aria-label="Período de ' + label.toLowerCase() + '">' +
+    '<option value="am"' + (hour < 12 ? ' selected' : '') + '>a. m.</option>' +
+    '<option value="pm"' + (hour >= 12 ? ' selected' : '') + '>p. m.</option>' +
+    '</select></label></div></fieldset>';
+}
+
+function offerDateValue(values, key) {
+  const date = values.get(key + 'Date');
+  if (!date) return '';
+  const hour = Number(values.get(key + 'Hour')) % 12 + (values.get(key + 'Period') === 'pm' ? 12 : 0);
+  const minute = String(values.get(key + 'Minute')).padStart(2, '0');
+  return date + 'T' + String(hour).padStart(2, '0') + ':' + minute;
+}
+
 function offerInputs(item) {
   return '<fieldset class="offer-fields"><legend>Publicación</legend>' +
-    '<div class="fields">' +
-    input('Fecha y hora de inicio', 'startsAt', item?.startsAt, 'type="datetime-local"') +
-    input('Fecha y hora de cierre', 'endsAt', item?.endsAt, 'type="datetime-local"') +
-    '</div><p class="field-help">Hora de Colombia. Deja el inicio vacío para publicar al activar la promoción.</p>' +
+    '<p class="field-help">Hora de Colombia. Sin fecha de inicio, se publica al activar. La fecha de cierre es opcional.</p>' +
+    '<div class="offer-dates">' +
+    offerDateFields('Inicio', 'starts', item?.startsAt, '08') +
+    offerDateFields('Cierre', 'ends', item?.endsAt, '19') +
+    '</div>' +
     '<label class="field">Dónde se muestra<select name="placement"><option value="list">Listado de promociones</option>' +
     '<option value="popup"' + (item?.placement === 'popup' ? ' selected' : '') + '>Ventana emergente</option></select></label>' +
     '<label class="field">Subir imagen<input type="file" name="offerImage" accept="image/jpeg,image/png,image/webp"></label>' +
@@ -875,8 +902,8 @@ async function updateCollection(form, deleting = false) {
       ...Object.fromEntries(recordFields.map(field => [field, String(values.get(field) ?? previous?.[field] ?? '').trim()])),
     };
     if (key === 'offers' && !deleting) {
-      const startsAt = String(values.get('startsAt') ?? '');
-      const endsAt = String(values.get('endsAt') ?? '');
+      const startsAt = offerDateValue(values, 'starts');
+      const endsAt = offerDateValue(values, 'ends');
       if (startsAt && endsAt && endsAt <= startsAt) throw new Error('La fecha de cierre debe ser posterior a la de inicio.');
       const file = values.get('offerImage');
       const image = file?.size ? await encodeOfferImage(file) : values.has('removeOfferImage') ? '' : previous?.image ?? '';
