@@ -1,4 +1,4 @@
-import { moduleKeys, moduleLabels, access, brandPalettes, businessSettings, businessDraftIssues, catalogFields, recordFields, validLogo, websiteDefaults, offerStatus, offerImageLimit, offerImagesBudget, publicWebsite, validateWebsite, templateOptions } from './model.js';
+import { moduleKeys, moduleLabels, access, brandPalettes, businessSettings, businessDraftIssues, catalogFields, recordFields, validLogo, websiteDefaults, offerStatus, offerImageLimit, offerImagesBudget, normalizeBranchWhatsapp, publicWebsite, validateWebsite, templateOptions } from './model.js';
 import { createStore, inactiveSubscription } from './store.js';
 import { maxCsvLength, parseCatalogCsv } from './catalog-csv.js';
 import { drawQr } from './qr.js';
@@ -80,10 +80,11 @@ function rowTable(business, key, entries, editable, compactActions = false) {
   const headers = key === 'catalog' ? visibleFields(business) : [];
   return '<div class="table-wrap" tabindex="0" role="region" aria-label="Tabla de registros"><table><thead><tr><th>Nombre</th><th>' + detailLabel + '</th><th>' + valueLabel + '</th>' +
     headers.map(([label]) => '<th>' + esc(label) + '</th>').join('') +
-    '<th>Estado</th>' + (editable ? '<th><span class="sr">Acciones</span></th>' : '') + '</tr></thead><tbody>' +
+    (key === 'branches' ? '<th>WhatsApp</th>' : '') + '<th>Estado</th>' + (editable ? '<th><span class="sr">Acciones</span></th>' : '') + '</tr></thead><tbody>' +
     entries.map(item => '<tr><td><strong>' + esc(item.name) + '</strong></td><td>' + esc(item.detail || '—') +
       '</td><td>' + displayValue(key, item.value) + '</td>' +
       headers.map(([, field]) => '<td>' + esc(item[field] || '—') + '</td>').join('') +
+      (key === 'branches' ? '<td>' + esc(item.extra || (esSitioCarnecol(business.siteUrl) ? telefonosCarnecol[item.name] : '') || '—') + '</td>' : '') +
       '<td>' + (key === 'offers' ? '<span class="pill ' + (offerStatus(item) === 'Vigente' ? 'active' : 'inactive') + '">' + offerStatus(item) + '</span>' : status(item)) + '</td>' +
       (editable ? '<td><button type="button" class="subtle' + (compactActions ? ' edit-icon' : '') +
         '" data-edit="' + esc(item.id) + '" data-edit-module="' + key + '" aria-label="Editar ' + esc(item.name) + '">' +
@@ -131,6 +132,35 @@ function summary(business, labels) {
   return hero + '<div class="cards dashboard-metrics" aria-label="Indicadores del negocio">' + metricCards + '</div>' +
     '<div class="overview-grid with-sides">' + table + qr + '</div>' + setupGuide(business, labels, keys, active);
 }
+
+const telefonosCarnecol = {
+  "7 de Abril": "573107384796",
+  "Arenosa": "573147525999",
+  "Arenosita": "573045571498",
+  "Caribe Verde": "573104334387",
+  "Cerdo Barato": "573146880378",
+  "Cordialidad": "573104309961",
+  "El Golf": "573054429955",
+  "La 91": "573138859591",
+  "La Playa": "573123275478",
+  "Las Nieves": "573125949968",
+  "Murillo": "573223950350",
+  "Paraiso": "573134699547",
+  "La 30": "573233129771",
+  "San Felipe": "573045737731",
+  "San José": "573203928785",
+  "Silencio": "573137458997",
+  "Villa Campestre": "573227500870",
+  "Villa Carolina": "573138868409",
+  "Alto Prado": "573104841581",
+  "Boston": "573223092657",
+  "El Recreo": "573104272160",
+  "Las Mercedes": "573246803543",
+  "Puerto Colombia": "573138870931",
+  "Gaira": "573005397700",
+  "Santa Marta Mercado": "573014621722",
+  "Yucal": "573014621722"
+};
 
 const horarioCarnecol = '7:00 a. m. a 7:00 p. m.';
 
@@ -361,7 +391,7 @@ function websitePreview(site) {
     (site.catalog ? cards(site.catalog.title, site.catalog.items, item =>
       [item.category, money.format(item.price), ...item.fields.map(field => field.label + ': ' + field.value)]) : '') +
     cards(site.labels.offers, site.offers, item => [item.description, item.discount + ' % de descuento'], true) +
-    cards(site.labels.branches, site.branches, item => [item.address, item.hours]) + '</div>';
+    cards(site.labels.branches, site.branches, item => [item.address, item.hours, item.whatsapp]) + '</div>';
 }
 
 function websiteSettings(business) {
@@ -889,6 +919,8 @@ function showEditor(id, key = section) {
     input(fields[0], 'detail', item?.detail, 'maxlength="160"') + input(fields[1], 'value', item?.value, fields[2]) +
     (key === 'catalog' ? visibleFields(business).map(([label, field]) => input(label, field, item?.[field], 'maxlength="160"')).join('') : '') +
     (key === 'offers' ? offerInputs(item) : '') +
+    (key === 'branches' ? input('WhatsApp de la sede', 'extra', item?.extra || (esSitioCarnecol(business.siteUrl) ? telefonosCarnecol[item?.name] : ''), 'type="tel" inputmode="tel" maxlength="30" placeholder="300 123 4567"') +
+      '<p class="field-help">Usa un celular colombiano. Si dejas el campo vacío, la tienda de revisión conserva su número original.</p>' : '') +
     '<label class="record-status"><input type="checkbox" name="active"' + (item?.active !== false ? ' checked' : '') + '> Activo</label>' +
     '<div id="dialog-notice" role="status"></div>' +
     '<div class="dialog-actions">' + (item ? '<button type="button" class="danger" data-delete>Eliminar</button>' : '') +
@@ -945,6 +977,11 @@ async function updateCollection(form, deleting = false) {
       active: values.has('active'),
       ...Object.fromEntries(recordFields.map(field => [field, String(values.get(field) ?? previous?.[field] ?? '').trim()])),
     };
+    if (key === 'branches' && !deleting) {
+      const number = normalizeBranchWhatsapp(item.extra);
+      if (number === null) throw new Error('Escribe un celular colombiano de 10 dígitos, con o sin +57.');
+      item.extra = number;
+    }
     if (key === 'offers' && !deleting) {
       const startsAt = offerDateValue(values, 'starts');
       const endsAt = offerDateValue(values, 'ends');

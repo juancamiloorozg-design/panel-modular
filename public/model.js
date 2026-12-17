@@ -118,6 +118,13 @@ export function offerStatus(item, now = Date.now()) {
   return 'Vigente';
 }
 
+export function normalizeBranchWhatsapp(value = '') {
+  const digits = value.trim().replace(/[\s()+-]/g, '');
+  if (!value.trim()) return '';
+  if (/^3\d{9}$/.test(digits)) return '57' + digits;
+  return /^573\d{9}$/.test(digits) ? digits : null;
+}
+
 export function validateBusiness(input, id) {
   const str = (value, max) => typeof value === 'string' && value.length <= max;
   const settings = ['name', 'industry', 'catalogLabel', 'fieldLabel', 'email', 'phone'];
@@ -136,7 +143,7 @@ export function validateBusiness(input, id) {
     new Set(input[key].map(item => item?.id)).size === input[key].length &&
     input[key].every(item => item && recordFields.slice(1).every(field => str(item[field] ?? '', 160)) && str(item.id, 80) && item.id.trim() && str(item.name, 100) &&
       item.name.trim() && str(item.detail, 160) && str(item.extra, 160) && typeof item.active === 'boolean' &&
-      (key === 'branches' ? str(item.value, 160) :
+      (key === 'branches' ? str(item.value, 160) && normalizeBranchWhatsapp(item.extra) !== null :
         Number.isFinite(item.value) && item.value >= 0 && item.value <= (key === 'offers' ? 100 : 1000000000))));
 }
 
@@ -187,6 +194,7 @@ export function publicWebsite(business, settings) {
     })) : null,
     branches: settings.branches && business.modules.branches ? business.branches.filter(item => item.active).map(item => ({
       name: item.name, address: item.detail, hours: item.value,
+      ...(normalizeBranchWhatsapp(item.extra) ? { whatsapp: normalizeBranchWhatsapp(item.extra) } : {}),
     })) : null,
   };
 }
