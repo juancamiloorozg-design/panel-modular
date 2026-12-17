@@ -82,7 +82,7 @@ function rowTable(business, key, entries, editable) {
     entries.map(item => '<tr><td><strong>' + esc(item.name) + '</strong></td><td>' + esc(item.detail || '—') +
       '</td><td>' + displayValue(key, item.value) + '</td>' +
       headers.map(([, field]) => '<td>' + esc(item[field] || '—') + '</td>').join('') +
-      '<td>' + status(item) + '</td>' +
+      '<td>' + (key === 'offers' ? '<span class="pill ' + (offerStatus(item) === 'Vigente' ? 'active' : 'inactive') + '">' + offerStatus(item) + '</span>' : status(item)) + '</td>' +
       (editable ? '<td><button class="subtle" data-edit="' + esc(item.id) + '" aria-label="Editar ' + esc(item.name) + '">Editar</button></td>' : '') +
       '</tr>').join('') + '</tbody></table></div>';
 }
@@ -90,7 +90,7 @@ function rowTable(business, key, entries, editable) {
 function summary(business, labels) {
   const keys = moduleKeys.filter(key => business.modules[key]);
   const activeRecords = Object.fromEntries(moduleKeys.map(key => [
-    key, business.modules[key] ? business[key].filter(item => item.active) : [],
+    key, business.modules[key] ? business[key].filter(item => key === 'offers' ? offerStatus(item) === 'Vigente' : item.active) : [],
   ]));
   const active = Object.values(activeRecords).reduce((count, items) => count + items.length, 0);
   const subscription = store.subscription;
@@ -343,10 +343,10 @@ function updateSettingsPreview(form, refreshLogo = false) {
 }
 
 function websitePreview(site) {
-  function cards(title, rows, details) {
+  function cards(title, rows, details, includeImage = false) {
     if (!rows) return '';
     return '<section class="web-section"><h3>' + esc(title) + '</h3><div class="web-items">' +
-      (rows.length ? rows.map(row => '<article><strong>' + esc(row.name) + '</strong>' +
+      (rows.length ? rows.map(row => '<article>' + (includeImage && row.image ? '<img class="offer-preview" src="' + esc(row.image) + '" alt="">' : '') + '<strong>' + esc(row.name) + '</strong>' +
         details(row).filter(Boolean).map(value => '<span>' + esc(value) + '</span>').join('') +
         '</article>').join('') : '<p>Sin registros activos.</p>') + '</div></section>';
   }
@@ -355,7 +355,7 @@ function websitePreview(site) {
     '<div><h2>' + esc(site.headline) + '</h2>' + (site.intro ? '<p>' + esc(site.intro) + '</p>' : '') + '</div></div>' +
     (site.catalog ? cards(site.catalog.title, site.catalog.items, item =>
       [item.category, money.format(item.price), ...item.fields.map(field => field.label + ': ' + field.value)]) : '') +
-    cards(site.labels.offers, site.offers, item => [item.description, item.discount + ' % de descuento']) +
+    cards(site.labels.offers, site.offers, item => [item.description, item.discount + ' % de descuento'], true) +
     cards(site.labels.branches, site.branches, item => [item.address, item.hours]) + '</div>';
 }
 
