@@ -225,7 +225,7 @@ function collection(business, key, label) {
     return matched && (filter === 'all' || item.active === (filter === 'active'));
   });
   return pageTitle(label, 'Consulta y organiza los registros de ' + business.name + '.', actions) +
-    '<section class="card"><div class="toolbar"><input id="search" type="search" placeholder="Buscar por nombre o descripción" aria-label="Buscar registros" value="' + esc(query) +
+    '<section class="card' + (key === 'catalog' ? ' catalog-collection' : '') + '"><div class="toolbar"><input id="search" type="search" placeholder="Buscar por nombre o descripción" aria-label="Buscar registros" value="' + esc(query) +
     '"><select id="filter" aria-label="Filtrar por estado">' +
     [['all', 'Todos los estados'], ['active', 'Activos'], ['inactive', 'Inactivos']].map(([value, text]) =>
       '<option value="' + value + '"' + (filter === value ? ' selected' : '') + '>' + text + '</option>').join('') +

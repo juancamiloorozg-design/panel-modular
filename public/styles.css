@@ -622,3 +622,7 @@ nav a svg {
 @media (max-width: 380px) {
   .offer-dates { grid-template-columns: minmax(0, 1fr); }
 }
+
+#main:has(.catalog-collection) { width: 100%; min-width: 0; }
+.catalog-collection { min-width: 0; }
+.catalog-collection .table-wrap { max-width: 100%; }
