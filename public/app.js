@@ -84,7 +84,7 @@ function rowTable(business, key, entries, editable, compactActions = false) {
     entries.map(item => '<tr><td>' + (key === 'catalog' && item.image ? '<img src="' + esc(item.image) + '" width="40" height="40" alt="" style="object-fit:cover;border-radius:6px;vertical-align:middle;margin-right:8px">' : '') + '<strong>' + esc(item.name) + '</strong></td><td>' + esc(item.detail || '—') +
       '</td><td>' + displayValue(key, item.value) + '</td>' +
       headers.map(([, field]) => '<td>' + esc(item[field] || '—') + '</td>').join('') +
-      (key === 'branches' ? '<td>' + esc(item.extra || (esSitioCarnecol(business.siteUrl) ? telefonosCarnecol[item.name] : '') || '—') + '</td>' : '') +
+      (key === 'branches' ? '<td>' + esc(whatsappLocal(item.extra || (esSitioCarnecol(business.siteUrl) ? telefonosCarnecol[item.name] : '')) || '—') + '</td>' : '') +
       '<td>' + (key === 'offers' ? '<span class="pill ' + (offerStatus(item) === 'Vigente' ? 'active' : 'inactive') + '">' + offerStatus(item) + '</span>' : status(item)) + '</td>' +
       (editable ? '<td><button type="button" class="subtle' + (compactActions ? ' edit-icon' : '') +
         '" data-edit="' + esc(item.id) + '" data-edit-module="' + key + '" aria-label="Editar ' + esc(item.name) + '">' +
@@ -161,6 +161,10 @@ const telefonosCarnecol = {
   "Santa Marta Mercado": "573014621722",
   "Yucal": "573014621722"
 };
+
+function whatsappLocal(value) {
+  return normalizeBranchWhatsapp(value)?.slice(2) ?? '';
+}
 
 const horarioCarnecol = '7:00 a. m. a 7:00 p. m.';
 
@@ -925,8 +929,8 @@ function showEditor(id, key = section) {
     (key === 'catalog' ? visibleFields(business).map(([label, field]) => input(label, field, item?.[field], 'maxlength="160"')).join('') : '') +
     (key === 'offers' ? offerInputs(item) : '') +
     (key === 'catalog' ? recordImageInput(item, item?.image ? 'Reemplazar foto del producto' : 'Subir foto del producto', 'Vista previa del producto') : '') +
-    (key === 'branches' ? input('WhatsApp de la sede', 'extra', item?.extra || (esSitioCarnecol(business.siteUrl) ? telefonosCarnecol[item?.name] : ''), 'type="tel" inputmode="tel" maxlength="30" placeholder="300 123 4567"') +
-      '<p class="field-help">Usa un celular colombiano. Si dejas el campo vacío, la tienda de revisión conserva su número original.</p>' : '') +
+    (key === 'branches' ? input('WhatsApp de la sede', 'extra', whatsappLocal(item?.extra || (esSitioCarnecol(business.siteUrl) ? telefonosCarnecol[item?.name] : '')), 'type="tel" inputmode="tel" maxlength="30" placeholder="300 123 4567"') +
+      '<p class="field-help">Escribe los 10 dígitos del celular. Si dejas el campo vacío, la tienda de revisión conserva su número original.</p>' : '') +
     '<label class="record-status"><input type="checkbox" name="active"' + (item?.active !== false ? ' checked' : '') + '> Activo</label>' +
     '<div id="dialog-notice" role="status"></div>' +
     '<div class="dialog-actions">' + (item ? '<button type="button" class="danger" data-delete>Eliminar</button>' : '') +
@@ -985,7 +989,7 @@ async function updateCollection(form, deleting = false) {
     };
     if (key === 'branches' && !deleting) {
       const number = normalizeBranchWhatsapp(item.extra);
-      if (number === null) throw new Error('Escribe un celular colombiano de 10 dígitos, con o sin +57.');
+      if (number === null) throw new Error('Escribe un celular colombiano de 10 dígitos.');
       item.extra = number;
     }
     if (key === 'offers' && !deleting) {
