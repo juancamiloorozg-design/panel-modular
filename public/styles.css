@@ -560,3 +560,8 @@ nav a svg {
 
   [data-carnecol] .sidebar-bottom .mode-dot { display: none; }
 }
+
+.offer-fields { display: grid; gap: 12px; margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.offer-fields legend { padding-inline: 6px; font-weight: 700; }
+.offer-fields p { margin: 0; }
+.offer-fields .offer-preview { display: block; max-width: 100%; max-height: 240px; border-radius: 8px; object-fit: contain; }
