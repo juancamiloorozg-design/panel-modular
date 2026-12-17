@@ -568,13 +568,36 @@ nav a svg {
 
 .web-items .offer-preview { display: block; width: 100%; max-height: 240px; object-fit: contain; border-radius: 8px; }
 
-.offer-dates { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr)); gap: 12px; }
-.offer-date { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
-.offer-time { display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: 6px; }
-.offer-time .field { min-width: 0; font-size: 12px; }
-.offer-time input, .offer-time select { min-width: 0; width: 100%; padding-inline: 6px; }
-
-.offer-calendar { display: grid; grid-template-columns: .9fr 1.4fr .85fr; gap: 6px; }
-.offer-calendar .field { min-width: 0; font-size: 12px; }
-.offer-calendar select { width: 100%; min-width: 0; padding-inline: 6px; }
+.offer-dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: min(100%, 460px);
+}
+.offer-date {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 6px 8px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.offer-calendar, .offer-time { display: grid; gap: 5px; }
+.offer-calendar { grid-template-columns: .85fr 1.45fr .9fr; }
+.offer-time { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.offer-date .field { min-width: 0; gap: 3px; font-size: 11px; line-height: 1.2; }
+.offer-date input, .offer-date select {
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  height: 34px;
+  padding: 3px 5px;
+  font-size: 12px;
+}
+.offer-date select { text-overflow: ellipsis; }
 .offer-calendar [data-calendar-month] { text-transform: capitalize; }
+@media (max-width: 480px) {
+  .offer-dates { grid-template-columns: minmax(0, 1fr); }
+  .offer-date input, .offer-date select { min-height: 38px; height: 38px; font-size: 16px; }
+}
