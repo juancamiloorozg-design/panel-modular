@@ -72,7 +72,9 @@ function setupGuide(business, labels, keys, active) {
       '</li>').join('') + '</ul></section>';
 }
 
-function rowTable(business, key, entries, editable) {
+const editPencil = '<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m4 20 4.5-1 11-11a2.1 2.1 0 0 0-3-3l-11 11L4 20Zm10-13 3 3"/></svg>';
+
+function rowTable(business, key, entries, editable, compactActions = false) {
   const valueLabel = { catalog: 'Precio', offers: 'Descuento', branches: 'Horario' }[key];
   const detailLabel = { catalog: 'Categoría', offers: 'Descripción', branches: 'Dirección' }[key];
   const headers = key === 'catalog' ? visibleFields(business) : [];
@@ -83,7 +85,9 @@ function rowTable(business, key, entries, editable) {
       '</td><td>' + displayValue(key, item.value) + '</td>' +
       headers.map(([, field]) => '<td>' + esc(item[field] || '—') + '</td>').join('') +
       '<td>' + (key === 'offers' ? '<span class="pill ' + (offerStatus(item) === 'Vigente' ? 'active' : 'inactive') + '">' + offerStatus(item) + '</span>' : status(item)) + '</td>' +
-      (editable ? '<td><button class="subtle" data-edit="' + esc(item.id) + '" aria-label="Editar ' + esc(item.name) + '">Editar</button></td>' : '') +
+      (editable ? '<td><button type="button" class="subtle' + (compactActions ? ' edit-icon' : '') +
+        '" data-edit="' + esc(item.id) + '" data-edit-module="' + key + '" aria-label="Editar ' + esc(item.name) + '">' +
+        (compactActions ? editPencil : 'Editar') + '</button></td>' : '') +
       '</tr>').join('') + '</tbody></table></div>';
 }
 
@@ -93,15 +97,11 @@ function summary(business, labels) {
     key, business.modules[key] ? business[key].filter(item => key === 'offers' ? offerStatus(item) === 'Vigente' : item.active) : [],
   ]));
   const active = Object.values(activeRecords).reduce((count, items) => count + items.length, 0);
-  const subscription = store.subscription;
   const metrics = [
     ['catalog', 'Ítems activos', activeRecords.catalog.length, business.modules.catalog ? labels.catalog : 'Catálogo desactivado'],
     ['offers', 'Ofertas vigentes', activeRecords.offers.length, business.modules.offers ? labels.offers : 'Promociones desactivadas'],
     ['branches', 'Sedes activas', activeRecords.branches.length, business.modules.branches ? labels.branches : 'Sedes desactivadas'],
   ];
-  if (subscription) {
-    metrics.push(['subscription', 'Suscripción', subscriptionStates[subscription.state], 'Plan ' + planLabels[subscription.plan]]);
-  }
   const metricCards = metrics.map(([key, label, value, detail]) => {
     const link = keys.includes(key);
     return '<' + (link ? 'a href="#' + key + '"' : 'article') + ' class="card metric">' +
@@ -120,7 +120,7 @@ function summary(business, labels) {
     '</div></div></section>';
   const table = '<section class="card"><div class="card-header"><div><h2>' + esc(labels.catalog) +
     '</h2><p>Registros activos</p></div>' + (business.modules.catalog ? '<a class="text-action" href="#catalog">Ver catálogo</a>' : '') + '</div>' +
-    (activeRecords.catalog.length ? rowTable(business, 'catalog', activeRecords.catalog.slice(0, 5), false) :
+    (activeRecords.catalog.length ? rowTable(business, 'catalog', activeRecords.catalog.slice(0, 5), access(role, 'catalog') && !subscriptionReadOnly(), true) :
       '<p class="empty">No hay ítems activos en el catálogo.</p>') + '</section>';
   const qr = '<section class="card settings-card qr-card"><h2>QR del sitio web</h2>' +
     (validLogo(business.siteUrl) ? '<canvas id="business-qr" role="img" aria-label="Código QR del sitio web de ' + esc(business.name) + '"></canvas>' +
@@ -275,6 +275,11 @@ function aplicarPaletaCarnecol(colores) {
     credito.hidden = !colores;
   }
   document.title = colores ? 'Carnecol · Panel administrativo' : 'Oficio';
+  const favicon = $('#panel-favicon');
+  if (favicon) {
+    favicon.type = colores ? 'image/png' : 'image/svg+xml';
+    favicon.href = colores ? tiendaCarnecolRevision + '/icon.png' : './oficio-favicon.svg';
+  }
 
   const estilo = document.documentElement.style;
   for (const key of coloresIdentidad) {
@@ -745,77 +750,60 @@ $('#download-business').addEventListener('click', () => {
   downloadJson(snapshot, 'oficio-' + business.id);
 });
 
-const offerMonth = new Intl.DateTimeFormat('es-CO', { month: 'long', timeZone: 'UTC' });
+const bogotaDate = new Intl.DateTimeFormat('en-CA', {
+  year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'America/Bogota',
+});
 const offerShortMonth = new Intl.DateTimeFormat('es-CO', { month: 'short', timeZone: 'UTC' });
-const bogotaDate = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'America/Bogota' });
-const calendarOptions = (count, first, selected, label = String) => Array.from({ length: count }, (_, index) => {
-  const value = first + index;
-  return '<option value="' + value + '"' + (value === selected ? ' selected' : '') + '>' + label(value) + '</option>';
-}).join('');
-const calendarDays = (year, month, day) => '<option value="">Día</option>' +
-  calendarOptions(new Date(Date.UTC(year, month, 0)).getUTCDate(), 1, day);
 
-function offerDateSummary(year, month, day, undated) {
-  if (undated) return 'Sin fecha';
-  if (!day) return 'Elige un día';
-  const short = offerShortMonth.format(new Date(Date.UTC(year, month - 1, 1))).replace('.', '');
-  return day + ' de ' + short.charAt(0).toUpperCase() + short.slice(1) + ', ' + year;
-}
-
-function offerTimeSummary(hour, minute, period) {
-  return String(hour).padStart(2, '0') + ':' + String(minute).padStart(2, '0') + ' ' + period.toUpperCase();
-}
-
-function offerScheduleToggle(kind, text) {
-  const path = kind === 'date'
+function offerControl(kind, label, name, value, disabled) {
+  const icon = kind === 'date'
     ? '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/>'
     : '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>';
-  return '<summary class="offer-picker-summary"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">' +
-    path + '</svg><span data-offer-summary="' + kind + '">' + esc(text) + '</span></summary>';
+  return '<details class="offer-picker"><summary class="offer-picker-summary" aria-label="' + label + '">' +
+    '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">' +
+    icon + '</svg><span data-offer-value></span></summary>' +
+    '<input type="' + kind + '" name="' + name + '" value="' + esc(value) + '" aria-label="' + label + '"' +
+    (disabled ? ' disabled' : ' required') + '></details>';
 }
 
 function offerDateFields(label, key, timestamp, fallbackHour, isNew) {
   const [date, time = fallbackHour + ':00'] = (timestamp || '').split('T');
-  const today = Object.fromEntries(bogotaDate.formatToParts(new Date()).map(({ type, value }) => [type, Number(value)]));
-  const { year: nowYear, month: nowMonth, day: nowDay } = today;
-  const [year = nowYear, month = nowMonth, day = nowDay] = date ? date.split('-').map(Number) : [];
   const undated = !date && !(isNew && key === 'starts');
-  const firstYear = Math.min(nowYear, year);
-  const lastYear = Math.max(nowYear + 10, year);
-  const fieldLabel = label.toLowerCase();
-  const [hourText, minute] = time.split(':');
-  const hour = Number(hourText);
-  const hourOptions = Array.from({ length: 12 }, (_, index) => index + 1).map(option =>
-    '<option value="' + option + '"' + (option === (hour % 12 || 12) ? ' selected' : '') + '>' + option + '</option>'
-  ).join('');
+  const today = Object.fromEntries(bogotaDate.formatToParts(new Date()).map(({ type, value }) => [type, value]));
+  const fallbackDate = today.year + '-' + today.month + '-' + today.day;
   return '<fieldset class="offer-date" data-offer-schedule><legend>' + label + '</legend>' +
-    '<details class="offer-picker">' + offerScheduleToggle('date', offerDateSummary(year, month, day, undated)) +
-    '<div class="offer-calendar" data-offer-calendar>' +
-    '<label class="field">Día<select data-calendar-day name="' + key + 'Day" aria-label="Día de ' + fieldLabel + '">' + calendarDays(year, month, day) + '</select></label>' +
-    '<label class="field">Mes<select data-calendar-month name="' + key + 'Month" aria-label="Mes de ' + fieldLabel + '">' +
-    calendarOptions(12, 1, month, value => offerMonth.format(new Date(Date.UTC(2024, value - 1, 1)))) + '</select></label>' +
-    '<label class="field">Año<select data-calendar-year name="' + key + 'Year" aria-label="Año de ' + fieldLabel + '">' +
-    calendarOptions(lastYear - firstYear + 1, firstYear, year) + '</select></label></div></details>' +
-    '<details class="offer-picker">' + offerScheduleToggle('time', offerTimeSummary(hour % 12 || 12, minute, hour < 12 ? 'am' : 'pm')) +
-    '<div class="offer-time">' +
-    '<label class="field">Hora<select data-offer-hour name="' + key + 'Hour" aria-label="Hora de ' + label.toLowerCase() + '">' + hourOptions + '</select></label>' +
-    input('Minutos', key + 'Minute', minute, 'data-offer-minute aria-label="Minutos de ' + fieldLabel + '" type="number" inputmode="numeric" min="0" max="59" step="1" required') +
-    '<label class="field">Período<select data-offer-period name="' + key + 'Period" aria-label="Período de ' + label.toLowerCase() + '">' +
-    '<option value="am"' + (hour < 12 ? ' selected' : '') + '>a. m.</option>' +
-    '<option value="pm"' + (hour >= 12 ? ' selected' : '') + '>p. m.</option>' +
-    '</select></label></div></details>' +
+    offerControl('date', 'Fecha de ' + label.toLowerCase(), key + 'Date', date || fallbackDate, undated) +
+    offerControl('time', 'Hora de ' + label.toLowerCase(), key + 'Time', time, undated) +
     '<label class="offer-no-date"><input type="checkbox" data-offer-undated name="' + key + 'Undated"' +
     (undated ? ' checked' : '') + '> ' + (key === 'starts' ? 'Sin fecha (de inmediato)' : 'Sin fecha de cierre') + '</label></fieldset>';
 }
 
+function syncOfferSchedule(schedule) {
+  const undated = schedule.querySelector('[data-offer-undated]').checked;
+  const date = schedule.querySelector('input[type="date"]');
+  const time = schedule.querySelector('input[type="time"]');
+  const [year, month, day] = date.value.split('-').map(Number);
+  const [hour, minute] = time.value.split(':');
+  const short = month ? offerShortMonth.format(new Date(Date.UTC(2024, month - 1, 1))).replace('.', '') : '';
+  date.parentElement.querySelector('[data-offer-value]').textContent = undated ? 'Sin fecha' : date.value
+    ? day + ' de ' + short[0].toUpperCase() + short.slice(1) + ', ' + year : 'Elige una fecha';
+  time.parentElement.querySelector('[data-offer-value]').textContent = time.value
+    ? String(Number(hour) % 12 || 12).padStart(2, '0') + ':' + minute + (Number(hour) < 12 ? ' AM' : ' PM') : 'Elige una hora';
+  for (const control of [date, time]) {
+    control.disabled = undated;
+    control.required = !undated;
+    const picker = control.parentElement;
+    if (undated) picker.open = false;
+    picker.querySelector('summary').setAttribute('aria-disabled', String(undated));
+  }
+}
+
 function offerDateValue(values, key) {
-  const day = values.get(key + 'Day');
   if (values.has(key + 'Undated')) return '';
-  if (!day) throw new Error(key === 'starts' ? 'Elige el día de inicio o marca Sin fecha.' : 'Elige el día de cierre o marca Sin fecha de cierre.');
-  const date = values.get(key + 'Year') + '-' + String(values.get(key + 'Month')).padStart(2, '0') + '-' + String(day).padStart(2, '0');
-  const hour = Number(values.get(key + 'Hour')) % 12 + (values.get(key + 'Period') === 'pm' ? 12 : 0);
-  const minute = String(values.get(key + 'Minute')).padStart(2, '0');
-  return date + 'T' + String(hour).padStart(2, '0') + ':' + minute;
+  const date = values.get(key + 'Date');
+  const time = values.get(key + 'Time');
+  if (!date || !time) throw new Error('Completa la fecha y la hora de ' + (key === 'starts' ? 'inicio.' : 'cierre.'));
+  return date + 'T' + time;
 }
 
 function offerInputs(item) {
@@ -854,24 +842,15 @@ async function encodeOfferImage(file) {
   throw new Error('No se pudo optimizar la imagen. Prueba con un archivo más pequeño.');
 }
 
+editor.addEventListener('click', event => {
+  if (event.target.closest('.offer-picker-summary[aria-disabled="true"]')) event.preventDefault();
+});
+
 editor.addEventListener('change', async event => {
   const field = event.target;
   const schedule = field.closest('[data-offer-schedule]');
   if (schedule) {
-    const day = schedule.querySelector('[data-calendar-day]');
-    const month = Number(schedule.querySelector('[data-calendar-month]').value);
-    const year = Number(schedule.querySelector('[data-calendar-year]').value);
-    const undated = schedule.querySelector('[data-offer-undated]');
-    if (field.matches('[data-calendar-month], [data-calendar-year]')) {
-      day.innerHTML = calendarDays(year, month, Number(day.value));
-    }
-    if (field.closest('[data-offer-calendar]')) undated.checked = false;
-    schedule.querySelector('[data-offer-summary="date"]').textContent = offerDateSummary(year, month, Number(day.value), undated.checked);
-    schedule.querySelector('[data-offer-summary="time"]').textContent = offerTimeSummary(
-      schedule.querySelector('[data-offer-hour]').value,
-      schedule.querySelector('[data-offer-minute]').value,
-      schedule.querySelector('[data-offer-period]').value
-    );
+    syncOfferSchedule(schedule);
     return;
   }
   if (field.name !== 'offerImage' || !field.files[0]) return;
@@ -895,11 +874,10 @@ editor.addEventListener('change', async event => {
   }
 });
 
-function showEditor(id) {
+function showEditor(id, key = section) {
   editor.dataset.mode = 'record';
   const business = current();
-  const item = business[section].find(entry => entry.id === id);
-  const key = section;
+  const item = business[key].find(entry => entry.id === id);
   const fields = {
     catalog: ['Categoría', 'Precio en COP', 'type="number" min="0" max="1000000000" step="1" required'],
     offers: ['Descripción', 'Descuento (%)', 'type="number" min="0" max="100" step="0.01" required'],
@@ -915,6 +893,7 @@ function showEditor(id) {
     '<div id="dialog-notice" role="status"></div>' +
     '<div class="dialog-actions">' + (item ? '<button type="button" class="danger" data-delete>Eliminar</button>' : '') +
     '<button type="submit" class="primary">Guardar registro</button></div></form>';
+  editor.querySelectorAll('[data-offer-schedule]').forEach(syncOfferSchedule);
   editor.dataset.id = id;
   editor.dataset.businessId = business.id;
   editor.dataset.section = key;
@@ -1086,7 +1065,8 @@ main.addEventListener('click', async event => {
     return;
   }
   const button = event.target.closest('[data-edit]');
-  if (button && access(role, section) && !subscriptionReadOnly()) showEditor(button.dataset.edit);
+  const key = button?.dataset.editModule ?? section;
+  if (button && moduleKeys.includes(key) && access(role, key) && !subscriptionReadOnly()) showEditor(button.dataset.edit, key);
 });
 
 main.addEventListener('submit', event => {
