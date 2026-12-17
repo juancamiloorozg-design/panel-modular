@@ -478,3 +478,36 @@ dialog::backdrop { background: #12261d9c; }
     min-height: 0;
   }
 }
+
+[data-carnecol] {
+  --paper: #f8f6f5;
+  --line: #e8e0de;
+  --muted: #655956;
+  --action: color-mix(in srgb, var(--oficio-marca-principal) 72%, #320b10);
+  --shadow: 0 2px 5px #39191a08, 0 14px 28px #39191a0a;
+}
+[data-carnecol] aside {
+  background: #28191b;
+  border-color: #3e272b;
+}
+[data-carnecol] .brand { background: #fff; }
+[data-carnecol] aside nav a { color: #f4e8e6; }
+[data-carnecol] aside nav a:hover { background: #44272c; }
+[data-carnecol] aside nav a[aria-current] { background: var(--action); color: white; }
+[data-carnecol] .topbar { background: #fff; border-top-color: var(--oficio-marca-principal); }
+[data-carnecol] .hero {
+  background: linear-gradient(110deg, #fff 55%, #fceeed);
+  border-top-width: 1px;
+  border-left: 4px solid var(--oficio-marca-principal);
+}
+[data-carnecol] .card, [data-carnecol] .settings-preview-shell { border-radius: 14px; }
+[data-carnecol] details > summary {
+  cursor: pointer;
+  padding-block: 10px;
+  color: var(--action);
+  font-weight: 700;
+}
+@media (max-width: 768px) {
+  [data-carnecol] .brand { padding-block: 5px; }
+  [data-carnecol] #panel-business-logo { max-width: 106px; }
+}
