@@ -48,8 +48,12 @@ const recordAction = { catalog: 'Añadir al catálogo', offers: 'Añadir promoci
 const newRecordButton = key => '<button class="primary" type="button" data-edit="">' + recordAction[key] + '</button>';
 const defaultSummary = 'Gestiona el catálogo y la operación de tu negocio.';
 
+function canManageWebsite(business) {
+  return access(role, 'website') && (!capabilities.emailAuth || business?.canManageWebsite === true);
+}
+
 function setupGuide(business, labels, keys, active) {
-  const canConfigure = access(role, 'settings');
+  const canConfigure = canManageWebsite(business);
   const firstModule = keys.find(key => access(role, key));
   if (!keys.length) return '';
   const steps = [];
@@ -685,7 +689,7 @@ function render() {
     return;
   }
   const labels = { home: 'Resumen', ...moduleLabels(business), settings: 'Configuración', website: 'Conectar sitio web' };
-  const allowed = ['home', ...moduleKeys.filter(key => business.modules[key]), ...(access(role, 'settings') ? ['settings', 'website'] : [])];
+  const allowed = ['home', ...moduleKeys.filter(key => business.modules[key]), ...(access(role, 'settings') ? ['settings'] : []), ...(canManageWebsite(business) ? ['website'] : [])];
   if (!allowed.includes(section)) section = 'home';
   document.documentElement.style.setProperty('--accent', business.color);
   aplicarPaletaCarnecol(null);
@@ -1262,7 +1266,7 @@ main.addEventListener('click', async event => {
     return;
   }
   const copyButton = event.target.closest('[data-copy-website]');
-  if (copyButton && access(role, 'website')) {
+  if (copyButton && canManageWebsite(current())) {
     try {
       await navigator.clipboard.writeText(document.getElementById(copyButton.dataset.copyWebsite).textContent);
       notice('Copiado al portapapeles.');
@@ -1276,7 +1280,7 @@ main.addEventListener('click', async event => {
     render();
     return;
   }
-  if (event.target.closest('#download-website') && role === 'admin') {
+  if (event.target.closest('#download-website') && canManageWebsite(current())) {
     const business = current();
     downloadJson(publicWebsite(business, { ...websiteDefaults, ...business.website }), 'catalogo-publico');
     return;
