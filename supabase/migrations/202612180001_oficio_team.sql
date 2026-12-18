@@ -43,7 +43,7 @@ declare
   editable boolean;
 begin
   -- Serialize membership administration within this business.
-  perform 1 from oficio_private.businesses where id = p_id for update;
+  perform 1 from oficio_private.businesses where id = p_id for no key update;
   if not exists (select 1 from oficio_private.members where business_id = p_id and user_id = p_actor and role = 'owner') then
     return jsonb_build_object('code', 403);
   end if;
