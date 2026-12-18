@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { access, newBusiness, validateBusiness, businessSettings, recordFields,
-  websiteDefaults, publicWebsite, validateWebsite, offerFields } from './public/model.js';
+  websiteDefaults, publicWebsite, validateWebsite, offerFields, formatPersonName } from './public/model.js';
 
 const limit = 2 * 1024 * 1024;
 const settingsFields = [...businessSettings, 'modules'];
@@ -11,7 +11,7 @@ const pick = (value, keys) => Object.fromEntries(keys.filter(key => Object.hasOw
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const badData = () => fail(422, 'Revisa los datos antes de guardar.');
 
-const displayNameOf = value => typeof value === 'string' ? value.trim().replace(/\s+/gu, ' ').slice(0, 100) : '';
+const displayNameOf = value => formatPersonName(value).slice(0, 100);
 
 function accountNameOf(metadata) {
   const given = displayNameOf(metadata?.given_name);
