@@ -892,8 +892,7 @@ async function createBusiness(form) {
   await saveForm(form, async () => {
     const persisted = await store.createBusiness(name, template);
     editor.close();
-    location.hash = 'inicio';
-    navigate();
+    openSection('home');
     notice(persisted ? 'Negocio creado. Ya puedes personalizarlo.' : 'Negocio creado para esta visita.');
   });
 }
@@ -1161,8 +1160,29 @@ async function updateCollection(form, deleting = false) {
   });
 }
 
+const sectionFromHash = hash => {
+  const key = hash.slice(1);
+  if (key === 'inicio') return 'home';
+  return ['home', ...moduleKeys, 'settings', 'website'].includes(key) ? key : null;
+};
+
+function openSection(key) {
+  if (capabilities.emailAuth) {
+    if (key !== section || history.state?.oficioSection !== key) {
+      history.pushState({ oficioSection: key }, '', location.pathname + location.search);
+    }
+  } else {
+    location.hash = key === 'home' ? 'inicio' : key;
+  }
+  navigate();
+}
+
 function navigate() {
-  section = location.hash.slice(1) || 'home';
+  const linkedSection = sectionFromHash(location.hash);
+  if (capabilities.emailAuth && linkedSection) {
+    history.replaceState({ oficioSection: linkedSection }, '', location.pathname + location.search);
+  }
+  section = linkedSection ?? (capabilities.emailAuth ? history.state?.oficioSection : null) ?? 'home';
   query = '';
   filter = 'all';
   render();
@@ -1170,8 +1190,7 @@ function navigate() {
 
 $('#business').addEventListener('change', event => {
   store.selectBusiness(event.target.value);
-  if (location.hash !== '#inicio') location.hash = 'inicio';
-  else navigate();
+  openSection('home');
 });
 
 main.addEventListener('input', event => {
@@ -1413,6 +1432,17 @@ $('#logout').addEventListener('click', async () => {
   }
 });
 
+if (capabilities.emailAuth) {
+  document.addEventListener('click', event => {
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const link = event.target.closest('a[href^="#"]');
+    const key = sectionFromHash(link?.getAttribute('href') ?? '');
+    if (!key) return;
+    event.preventDefault();
+    openSection(key);
+  });
+  addEventListener('popstate', navigate);
+}
 addEventListener('hashchange', navigate);
 try { await store.load({ recoveryPending: !!emailToken || expiredRecovery }); }
 catch (error) { reportError(error); }
