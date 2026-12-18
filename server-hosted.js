@@ -98,7 +98,7 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
       return canManageWebsite ? { ...details, website, canManageWebsite } : details;
     });
     return { role: businesses[0]?.accessRole ?? 'admin', businesses, accountEmail: user.email,
-      accountName: displayNameOf(user.user_metadata?.full_name) };
+      accountName: displayNameOf(user.user_metadata?.preferred_name) || displayNameOf(user.user_metadata?.full_name) };
   };
   const guest = { role: '', businesses: [] };
   const initialSession = { ...guest, mustChangePassword: true };
@@ -243,7 +243,7 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
 
     const team = path.match(/^\/api\/business\/([a-f0-9-]{36})\/team$/);
     if (team && ['GET', 'POST'].includes(method)) {
-      const { action, email, role, fullName } = method === 'GET' ? { action: 'list' } : await json(request);
+      const { action, email, role, fullName, preferredName } = method === 'GET' ? { action: 'list' } : await json(request);
       const roles = ['owner', 'editor', 'reader'];
       const address = typeof email === 'string' ? email.trim().toLowerCase() : '';
       if (method === 'POST' && (!['create', 'role', 'remove'].includes(action) || address.length > 254 ||
@@ -276,10 +276,14 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
       if (fullName !== undefined && (!name || typeof fullName !== 'string' || fullName.trim().length > 100)) {
         throw fail(422, 'Escribe un nombre de hasta 100 caracteres.');
       }
+      const preferred = displayNameOf(preferredName);
+      if (preferredName !== undefined && (typeof preferredName !== 'string' || preferredName.trim().length > 100)) {
+        throw fail(422, 'El nombre preferido admite hasta 100 caracteres.');
+      }
       const password = 'Of!' + randomBytes(18).toString('base64url');
       const created = await authAdmin('', 'POST', {
         email: address, password, email_confirm: true, app_metadata: { oficio_initial_password: true },
-        ...(name ? { user_metadata: { full_name: name } } : {}),
+        ...(name ? { user_metadata: { full_name: name, ...(preferred ? { preferred_name: preferred } : {}) } } : {}),
       });
       if (!created.ok) {
         if (created.status === 429) throw fail(429, 'Espera unos minutos antes de crear más cuentas.');
