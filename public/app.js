@@ -674,12 +674,7 @@ function render() {
   const account = $('#account-identity');
   if (account) {
     account.hidden = !store.accountEmail;
-    $('#account-email').textContent = store.accountName || store.accountEmail;
-    const email = $('#account-secondary-email');
-    if (email) {
-      email.hidden = !store.accountName;
-      email.textContent = store.accountName ? store.accountEmail : '';
-    }
+    $('#account-email').textContent = store.accountName || 'Mi cuenta';
     $('#account-role').textContent = business ? store.modeLabel : 'Cuenta de Oficio';
   }
   const multipleBusinesses = businesses.length > 1;
