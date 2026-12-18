@@ -1,4 +1,4 @@
-import { moduleKeys, moduleLabels, access, brandPalettes, businessSettings, businessDraftIssues, catalogFields, recordFields, validLogo, websiteDefaults, offerStatus, offerImageLimit, productImageLimit, offerImagesBudget, normalizeBranchWhatsapp, publicWebsite, validateWebsite, templateOptions } from './model.js';
+import { moduleKeys, moduleLabels, access, brandPalettes, businessSettings, businessDraftIssues, catalogFields, recordFields, validLogo, websiteDefaults, offerStatus, offerImageLimit, productImageLimit, offerImagesBudget, normalizeBranchWhatsapp, publicWebsite, validateWebsite, templateOptions, formatPersonName } from './model.js?v=oficio-mayusculas-30';
 import { createStore, inactiveSubscription } from './store.js?v=oficio-nombre-24';
 import { maxCsvLength, parseCatalogCsv } from './catalog-csv.js';
 import { drawQr } from './qr.js';
@@ -1213,6 +1213,9 @@ main.addEventListener('input', event => {
 });
 
 main.addEventListener('change', event => {
+  if (event.target.matches('#team-invite :is([name="givenName"], [name="familyName"])')) {
+    event.target.value = formatPersonName(event.target.value);
+  }
   if (event.target.matches('#settings-form input[name="siteUrl"]') && esSitioCarnecol(event.target.value.trim())) {
     void importarIdentidadCarnecol(event.target.form);
   }
@@ -1329,8 +1332,8 @@ main.addEventListener('submit', event => {
     void saveForm(form, async values => {
       const data = { action, email: values.get('email'), role: values.get('role') };
       if (action === 'create') {
-        data.givenName = values.get('givenName')?.trim();
-        data.familyName = values.get('familyName')?.trim();
+        data.givenName = formatPersonName(values.get('givenName'));
+        data.familyName = formatPersonName(values.get('familyName'));
         if (!data.givenName || !data.familyName) throw new Error('Escribe los nombres y apellidos.');
       }
       const result = await store.updateTeam(business.id, data);
