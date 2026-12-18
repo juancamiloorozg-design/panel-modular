@@ -104,6 +104,14 @@ function productImage(business, item) {
   return item?.image || (original ? tiendaCarnecolRevision + '/productos/' + original + '.webp' : '');
 }
 
+function catalogStatusButton(item) {
+  const label = item.active ? 'Activo' : 'Inactivo';
+  const action = item.active ? 'Desactivar ' : 'Activar ';
+  return '<button type="button" class="pill catalog-status-button ' + (item.active ? 'active' : 'inactive') +
+    '" data-catalog-status="' + esc(item.id) + '" aria-label="' + esc(action + item.name) + '" title="' +
+    esc(action + item.name) + '">' + label + '</button>';
+}
+
 function rowTable(business, key, entries, editable, compactActions = false) {
   const valueLabel = { catalog: 'Precio', offers: 'Descuento', branches: 'Horario' }[key];
   const detailLabel = { catalog: 'Categoría', offers: 'Descripción', branches: 'Dirección' }[key];
@@ -117,7 +125,7 @@ function rowTable(business, key, entries, editable, compactActions = false) {
       '</td><td>' + displayValue(key, item.value) + '</td>' +
       headers.map(([, field]) => '<td>' + esc(item[field] || '—') + '</td>').join('') +
       (key === 'branches' ? '<td>' + esc(whatsappLocal(item.extra || (esSitioCarnecol(business.siteUrl) ? telefonosCarnecol[item.name] : '')) || '—') + '</td>' : '') +
-      '<td>' + (key === 'offers' ? '<span class="pill ' + (offerStatus(item) === 'Vigente' ? 'active' : 'inactive') + '">' + offerStatus(item) + '</span>' : status(item)) + '</td>' +
+      '<td>' + (key === 'offers' ? '<span class="pill ' + (offerStatus(item) === 'Vigente' ? 'active' : 'inactive') + '">' + offerStatus(item) + '</span>' : key === 'catalog' && editable ? catalogStatusButton(item) : status(item)) + '</td>' +
       (editable ? '<td><button type="button" class="subtle' + (compactActions ? ' edit-icon' : '') +
         '" data-edit="' + esc(item.id) + '" data-edit-module="' + key + '" aria-label="Editar ' + esc(item.name) + '">' +
         (compactActions ? editPencil : 'Editar') + '</button></td>' : '') +
@@ -1103,7 +1111,36 @@ main.addEventListener('error', event => {
   }
 }, true);
 
+async function toggleCatalogStatus(button) {
+  const business = current();
+  if (saving || !business?.modules.catalog || !access(role, 'catalog') || subscriptionReadOnly()) return;
+  const id = button.dataset.catalogStatus;
+  const product = business.catalog.find(item => item.id === id);
+  if (!product) return;
+
+  saving = true;
+  button.disabled = true;
+  try {
+    const catalog = business.catalog.map(item => item.id === id ? { ...item, active: !item.active } : item);
+    await store.saveBusiness({ ...business, catalog }, 'catalog', business.version);
+    render();
+    const updated = [...main.querySelectorAll('[data-catalog-status]')].find(control => control.dataset.catalogStatus === id);
+    (updated ?? $('#filter') ?? main.querySelector('a[href="#catalog"]'))?.focus();
+    notice(product.active ? 'Producto desactivado.' : 'Producto activado.');
+  } catch (error) {
+    reportError(error);
+  } finally {
+    button.disabled = false;
+    saving = false;
+  }
+}
+
 main.addEventListener('click', async event => {
+  const statusButton = event.target.closest('[data-catalog-status]');
+  if (statusButton) {
+    await toggleCatalogStatus(statusButton);
+    return;
+  }
   const importarSedes = event.target.closest('#import-carnecol-branches');
   if (importarSedes) {
     await importarSedesCarnecol(importarSedes);

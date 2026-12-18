@@ -624,3 +624,6 @@ nav a svg {
 @media (max-width: 380px) {
   .offer-dates { grid-template-columns: minmax(0, 1fr); }
 }
+
+.catalog-status-button { border: 1px solid transparent; min-height: 28px; }
+.catalog-status-button:hover:not(:disabled) { border-color: currentColor; }
