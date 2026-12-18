@@ -1,5 +1,5 @@
 import { moduleKeys, moduleLabels, access, brandPalettes, businessSettings, businessDraftIssues, catalogFields, recordFields, validLogo, websiteDefaults, offerStatus, offerImageLimit, productImageLimit, offerImagesBudget, normalizeBranchWhatsapp, publicWebsite, validateWebsite, templateOptions } from './model.js';
-import { createStore, inactiveSubscription } from './store.js?v=oficio-cuenta-23';
+import { createStore, inactiveSubscription } from './store.js?v=oficio-nombre-24';
 import { maxCsvLength, parseCatalogCsv } from './catalog-csv.js';
 import { drawQr } from './qr.js';
 
@@ -316,6 +316,7 @@ function teamSettings() {
     '<header><h2 id="team-title">Equipo</h2><p>Gestiona quién puede entrar a ' + esc(current().name) + ' y qué puede hacer.</p></header>' +
     '<div class="team-invite-card"><h3>Crear usuario</h3>' +
     '<form id="team-invite" class="team-invite-form">' +
+    input('Nombre completo', 'fullName', '', 'required maxlength="100" autocomplete="off"') +
     input('Correo del miembro', 'email', '', 'type="email" required maxlength="254" autocomplete="off" placeholder="nombre@empresa.com"') +
     '<label class="field">Rol<select name="role">' + teamRoleOptions('editor') + '</select></label>' +
     '<button type="submit" class="primary">Crear usuario</button></form>' +
@@ -672,7 +673,12 @@ function render() {
   const account = $('#account-identity');
   if (account) {
     account.hidden = !store.accountEmail;
-    $('#account-email').textContent = store.accountEmail;
+    $('#account-email').textContent = store.accountName || store.accountEmail;
+    const email = $('#account-secondary-email');
+    if (email) {
+      email.hidden = !store.accountName;
+      email.textContent = store.accountName ? store.accountEmail : '';
+    }
     $('#account-role').textContent = business ? store.modeLabel : 'Cuenta de Oficio';
   }
   const multipleBusinesses = businesses.length > 1;
@@ -1306,7 +1312,9 @@ main.addEventListener('submit', event => {
     const action = form.id === 'team-invite' ? 'create' : event.submitter?.value === 'remove' ? 'remove' : 'role';
     if (action === 'remove' && !window.confirm('¿Retirar este acceso al negocio?')) return;
     void saveForm(form, async values => {
-      const data = await store.updateTeam(business.id, { action, email: values.get('email'), role: values.get('role') });
+      const fullName = action === 'create' ? values.get('fullName')?.trim() : undefined;
+      if (action === 'create' && !fullName) throw new Error('Escribe el nombre completo.');
+      const data = await store.updateTeam(business.id, { action, email: values.get('email'), role: values.get('role'), fullName });
       if (!container.isConnected) return;
       if (form.id === 'team-invite') form.reset();
       showTeamMembers(container, data.members);
