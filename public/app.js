@@ -1,5 +1,5 @@
 import { moduleKeys, moduleLabels, access, brandPalettes, businessSettings, businessDraftIssues, catalogFields, recordFields, validLogo, websiteDefaults, offerStatus, offerImageLimit, productImageLimit, offerImagesBudget, normalizeBranchWhatsapp, publicWebsite, validateWebsite, templateOptions } from './model.js';
-import { createStore, inactiveSubscription } from './store.js';
+import { createStore, inactiveSubscription } from './store.js?v=oficio-cuenta-23';
 import { maxCsvLength, parseCatalogCsv } from './catalog-csv.js';
 import { drawQr } from './qr.js';
 
@@ -669,6 +669,12 @@ function render() {
   $('.shell').classList.remove('signed-out');
   const business = current();
   const { businesses } = store;
+  const account = $('#account-identity');
+  if (account) {
+    account.hidden = !store.accountEmail;
+    $('#account-email').textContent = store.accountEmail;
+    $('#account-role').textContent = business ? store.modeLabel : 'Cuenta de Oficio';
+  }
   const multipleBusinesses = businesses.length > 1;
   $('#business-picker').hidden = !multipleBusinesses;
   $('#business-name').hidden = !business || multipleBusinesses;
