@@ -1064,19 +1064,23 @@ function showEditor(id, key = section) {
     offers: ['Descripción', 'Descuento (%)', 'type="number" min="0" max="100" step="0.01" required'],
     branches: ['Dirección', 'Horario', 'maxlength="160"'],
   }[key];
-  editor.innerHTML = '<form id="entry-form"><div class="dialog-header"><h2>' +
-    (item ? 'Editar registro' : 'Nuevo registro') + '</h2><button type="button" class="subtle" data-close aria-label="Cerrar">✕</button></div>' +
-    input('Nombre', 'name', item?.name, 'required maxlength="100" autofocus') +
+  const isProduct = key === 'catalog';
+  editor.innerHTML = '<form id="entry-form"' + (isProduct ? ' class="product-editor"' : '') + '><div class="dialog-header"><h2>' +
+    (isProduct ? (item ? 'Editar producto' : 'Nuevo producto') : (item ? 'Editar registro' : 'Nuevo registro')) + '</h2><button type="button" class="subtle" data-close aria-label="Cerrar">✕</button></div>' +
+    (isProduct ? '<div class="product-editor-body"><div class="product-editor-fields">' : '') +
+    input('Nombre', 'name', item?.name, 'required maxlength="100"' + (isProduct ? '' : ' autofocus')) +
     input(fields[0], 'detail', item?.detail, 'maxlength="160"') + input(fields[1], 'value', item?.value, fields[2]) +
     (key === 'catalog' ? visibleFields(business).map(([label, field]) => input(label, field, item?.[field], 'maxlength="160"')).join('') : '') +
     (key === 'offers' ? offerInputs(item) : '') +
-    (key === 'catalog' ? recordImageInput(item, productImage(business, item) ? 'Reemplazar foto del producto' : 'Subir foto del producto', 'Vista previa del producto', productImage(business, item)) : '') +
+    (isProduct ? '</div><section class="product-editor-photo" aria-label="Foto del producto">' +
+      recordImageInput(item, productImage(business, item) ? 'Reemplazar foto' : 'Subir foto', 'Vista previa del producto', productImage(business, item)) +
+      '</section></div>' : '') +
     (key === 'branches' ? input('WhatsApp de la sede', 'extra', whatsappLocal(item?.extra || (esSitioCarnecol(business.siteUrl) ? telefonosCarnecol[item?.name] : '')), 'type="tel" inputmode="tel" maxlength="30" placeholder="300 123 4567"') +
       '<p class="field-help">Escribe los 10 dígitos del celular. Si dejas el campo vacío, la tienda de revisión conserva su número original.</p>' : '') +
     '<label class="record-status"><input type="checkbox" name="active"' + (item?.active !== false ? ' checked' : '') + '> Activo</label>' +
     '<div id="dialog-notice" role="status"></div>' +
     '<div class="dialog-actions">' + (item ? '<button type="button" class="danger" data-delete>Eliminar</button>' : '') +
-    '<button type="submit" class="primary">Guardar registro</button></div></form>';
+    '<button type="submit" class="primary">' + (isProduct ? 'Guardar producto' : 'Guardar registro') + '</button></div></form>';
   editor.querySelectorAll('[data-offer-schedule]').forEach(syncOfferSchedule);
   editor.dataset.id = id;
   editor.dataset.businessId = business.id;
