@@ -308,26 +308,45 @@ const teamRoleOptions = role => Object.entries(teamRoles).map(([key, name]) =>
 ).join('');
 
 function teamSettings() {
-  return '<section class="card settings-card" style="margin-top:16px" aria-labelledby="team-title">' +
-    '<h2 id="team-title">Equipo</h2><p>Cada persona entra con su propio correo. Las invitaciones pendientes vencen en 7 días.</p>' +
-    '<form id="team-invite" class="toolbar">' +
-    input('Correo del miembro', 'email', '', 'type="email" required maxlength="254"') +
+  return '<section class="card settings-card team-settings" aria-labelledby="team-title">' +
+    '<header><h2 id="team-title">Equipo</h2><p>Gestiona quién puede entrar a ' + esc(current().name) + ' y qué puede hacer.</p></header>' +
+    '<div class="team-invite-card"><h3>Invitar a una persona</h3>' +
+    '<form id="team-invite" class="team-invite-form">' +
+    input('Correo del miembro', 'email', '', 'type="email" required maxlength="254" autocomplete="off" placeholder="nombre@empresa.com"') +
     '<label class="field">Rol<select name="role">' + teamRoleOptions('editor') + '</select></label>' +
     '<button type="submit" class="primary">Preparar invitación</button></form>' +
-    '<p id="team-status" role="status"></p><div id="team-members">Cargando equipo…</div></section>';
+    '<details class="team-role-help"><summary>Qué puede hacer cada rol</summary><dl>' +
+    '<dt>Administrador</dt><dd>Gestiona el negocio, su equipo y la conexión a la web.</dd>' +
+    '<dt>Editor</dt><dd>Edita los módulos habilitados del negocio.</dd>' +
+    '<dt>Solo lectura</dt><dd>Consulta los registros del negocio.</dd></dl></details>' +
+    '<p id="team-status" class="team-status" role="status"></p></div>' +
+    '<div class="team-list-heading"><h3>Miembros e invitaciones</h3><span id="team-count"></span></div>' +
+    '<div id="team-members" aria-busy="true">Cargando equipo…</div></section>';
 }
 
 function showTeamMembers(container, members) {
+  const active = members.filter(member => member.status === 'active').length;
+  const pending = members.filter(member => member.status === 'pending').length;
+  $('#team-count').textContent = active + (active === 1 ? ' miembro' : ' miembros') +
+    (pending ? ' · ' + pending + (pending === 1 ? ' pendiente' : ' pendientes') : '');
   container.innerHTML = members.map(member => {
     const status = { active: 'Activo', pending: 'Pendiente', expired: 'Vencida' }[member.status];
     const mail = 'mailto:' + encodeURIComponent(member.email) + '?subject=' + encodeURIComponent('Acceso al equipo en Oficio') +
       '&body=' + encodeURIComponent('Entra a ' + location.origin + ' con este correo. Si todavía no tienes cuenta, elige Crear cuenta y confirma tu correo.');
-    return '<form class="toolbar team-member">' + input('Correo', 'email', member.email, 'type="email" readonly') +
-      '<span>' + esc(status) + '</span><label class="field">Rol<select name="role"' + (member.editable ? '' : ' disabled') + '>' +
-      teamRoleOptions(member.role) + '</select></label>' + (member.editable ?
-      '<button type="submit" class="subtle" value="invite">Guardar rol</button><button type="submit" class="subtle" value="remove">Retirar acceso</button>' : '') +
-      (member.status === 'pending' ? '<a class="text-action" href="' + esc(mail) + '">Enviar por correo</a>' : '') + '</form>';
-  }).join('');
+    const role = member.editable
+      ? '<label class="field">Rol<select name="role" aria-label="Rol de ' + esc(member.email) + '">' + teamRoleOptions(member.role) + '</select></label>'
+      : '<span class="team-fixed-role">' + esc(teamRoles[member.role]) + '</span>';
+    return '<form class="team-member"><input type="hidden" name="email" value="' + esc(member.email) + '">' +
+      '<div class="team-member-info"><strong>' + esc(member.email) + '</strong><div class="team-member-status">' +
+      '<span class="pill team-' + esc(member.status) + '">' + esc(status) + '</span>' +
+      (member.editable ? '' : '<small>Acceso protegido</small>') + '</div></div>' + role +
+      '<div class="team-member-actions">' + (member.status === 'pending' ? '<a class="text-action" href="' + esc(mail) + '">Enviar por correo</a>' : '') +
+      (member.editable ? '<button type="submit" class="subtle" value="invite">' +
+        (member.status === 'expired' ? 'Renovar invitación' : 'Guardar rol') +
+        '</button><button type="submit" class="subtle team-remove" value="remove">Retirar acceso</button>' : '') +
+      '</div></form>';
+  }).join('') || '<p class="empty">Todavía no hay miembros ni invitaciones.</p>';
+  container.setAttribute('aria-busy', 'false');
 }
 
 async function loadTeam(business, container) {
@@ -335,7 +354,10 @@ async function loadTeam(business, container) {
     const data = await store.getTeam(business.id);
     if (container.isConnected) showTeamMembers(container, data.members);
   } catch (error) {
-    if (container.isConnected) container.textContent = error.message;
+    if (container.isConnected) {
+      container.textContent = error.message;
+      container.setAttribute('aria-busy', 'false');
+    }
   }
 }
 
@@ -1247,7 +1269,7 @@ main.addEventListener('submit', event => {
       if (!container.isConnected) return;
       if (form.id === 'team-invite') form.reset();
       showTeamMembers(container, data.members);
-      status.textContent = action === 'remove' ? 'Acceso retirado.' : 'Acceso guardado. Si está pendiente, usa Enviar por correo.';
+      status.textContent = action === 'remove' ? 'Acceso retirado.' : 'Acceso guardado. Si la invitación está pendiente, abre «Enviar por correo». Caduca en 7 días.';
     });
     return;
   }

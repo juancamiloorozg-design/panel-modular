@@ -627,3 +627,40 @@ nav a svg {
 
 .catalog-status-button { border: 1px solid transparent; min-height: 28px; }
 .catalog-status-button:hover:not(:disabled) { border-color: currentColor; }
+
+.team-settings { margin-top: 20px; }
+.team-settings h3 { margin: 0; font-size: 15px; }
+.team-settings header p { margin: 6px 0 16px; color: var(--muted); }
+.team-invite-card { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+.team-invite-form { display: grid; grid-template-columns: minmax(0, 2fr) minmax(125px, 1fr) auto; gap: 12px; align-items: end; margin-top: 12px; }
+.team-invite-form .field, .team-member .field { min-width: 0; margin: 0; }
+.team-invite-form .primary { min-height: 40px; }
+.team-role-help { margin-top: 12px; color: var(--muted); font-size: 13px; }
+.team-role-help summary { cursor: pointer; }
+.team-role-help dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 14px; margin: 10px 0 0; }
+.team-role-help dt { font-weight: 700; color: var(--ink); }
+.team-role-help dd { margin: 0; }
+.team-status { margin: 10px 0 0; color: var(--action); font-size: 13px; }
+.team-status:empty { display: none; }
+.team-list-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin: 20px 0 8px; }
+#team-count { font-size: 12px; color: var(--muted); }
+.team-member { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(125px, .48fr) minmax(190px, 1fr); align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line); }
+.team-member-info { min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+.team-member-status, .team-member-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.team-member-status { margin-top: 5px; }
+.team-member-status small, .team-fixed-role { color: var(--muted); }
+.team-member-actions { justify-content: flex-end; }
+.team-member-actions .subtle { padding: 6px 8px; min-height: 34px; }
+.team-member-actions .team-remove { color: #9e2630; }
+.team-active { color: #174f37; background: #e5f3eb; }
+.team-pending { color: #684508; background: #fff0ca; }
+.team-expired { color: var(--muted); background: var(--paper); }
+@media (max-width: 780px) {
+  .team-member { grid-template-columns: minmax(0, 1fr) minmax(110px, .65fr); }
+  .team-member-actions { grid-column: 1 / -1; justify-content: flex-start; }
+}
+@media (max-width: 620px) {
+  .team-invite-form { grid-template-columns: minmax(0, 1fr); }
+  .team-invite-form .primary { justify-self: start; }
+  .team-role-help dl { grid-template-columns: minmax(0, 1fr); }
+}
