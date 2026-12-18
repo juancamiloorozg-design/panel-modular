@@ -66,6 +66,7 @@ export function createStore(mode) {
   let businesses = [];
   let activeId;
   let sessionRole = '';
+  let mustChangePassword = false;
 
   const current = () => businesses.find(business => business.id === activeId) ?? businesses[0];
   const role = () => sessionRole && (current()?.accessRole ?? sessionRole);
@@ -85,6 +86,7 @@ export function createStore(mode) {
 
   function setSession(session) {
     ({ businesses, role: sessionRole } = session);
+    mustChangePassword = session.mustChangePassword === true;
     activeId = current()?.id;
   }
 
@@ -118,6 +120,7 @@ export function createStore(mode) {
     const data = operation === 'login' ? credentials : { ...credentials, token, pkce };
     const result = await request(operation, { method: 'POST', data });
     if (operation === 'login') setSession(result);
+    if (operation === 'initial-password') setSession(guest);
     return result;
   }
 
@@ -192,6 +195,7 @@ export function createStore(mode) {
     shareText: () => role() && current() ? businessShareText(current()) : '',
     get businesses() { return businesses; },
     get role() { return role(); },
+    get mustChangePassword() { return mustChangePassword; },
     get subscription() { return subscription(); },
     get canCreateBusiness() { return Boolean(sessionRole) && (emailAuth || sessionRole === 'admin'); },
     get modeLabel() {

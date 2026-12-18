@@ -24,6 +24,7 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
   const isAllowed = async email => !allowed.size || allowed.has(email?.toLowerCase()) ||
     (Boolean(email) && await rpc('team_allowed', { p_email: email }).catch(() => false));
   const recoveryCookieName = cookieName + '-recovery';
+  const initialCookieName = cookieName + '-initial';
   function cookie(token, seconds, name = cookieName) {
     return name + '=' + token + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=' + seconds + (secure ? '; Secure' : '');
   }
@@ -51,6 +52,12 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
         apikey: key, 'Content-Type': 'application/json',
         ...(token ? { Authorization: 'Bearer ' + token } : {}),
       }, body: payload === undefined ? undefined : JSON.stringify(payload),
+    });
+  }
+
+  function authAdmin(path, method, payload) {
+    return upstream('/auth/v1/admin/users' + path, {
+      key: serviceKey, token: serviceKey.startsWith('sb_secret_') ? undefined : serviceKey, method, payload,
     });
   }
 
@@ -82,6 +89,8 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
     return { role: businesses[0]?.accessRole ?? 'admin', businesses };
   };
   const guest = { role: '', businesses: [] };
+  const initialSession = { ...guest, mustChangePassword: true };
+  const temporaryPassword = user => user?.app_metadata?.oficio_initial_password === true;
 
   async function handle(request, response) {
     const path = new URL(request.url, site).pathname;
@@ -123,6 +132,7 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
     }
     if (Number(request.headers['content-length']) > limit) throw fail(413, 'La solicitud supera el límite permitido.');
     const token = readCookie(request, cookieName);
+    const initialToken = readCookie(request, initialCookieName);
 
     if (method === 'POST' && ['/api/signup', '/api/login', '/api/recover'].includes(path)) {
       const data = await json(request);
@@ -150,7 +160,10 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
       if (!result.ok) throw fail(result.status === 429 ? 429 : 401, 'No pudimos iniciar sesión. Revisa el correo, la contraseña y la confirmación.');
       const auth = await result.json();
       if (!auth.user?.email_confirmed_at || !auth.user?.id || !auth.access_token) throw fail(401, 'Confirma tu correo antes de iniciar sesión.');
-      return send(200, await session(auth.user), { 'Set-Cookie': cookie(auth.access_token, Math.min(auth.expires_in || 3600, 3600)) });
+      if (temporaryPassword(auth.user)) {
+        return send(200, initialSession, { 'Set-Cookie': [cookie('', 0), cookie(auth.access_token, Math.min(auth.expires_in || 900, 900), initialCookieName)] });
+      }
+      return send(200, await session(auth.user), { 'Set-Cookie': [cookie(auth.access_token, Math.min(auth.expires_in || 3600, 3600)), cookie('', 0, initialCookieName)] });
     }
 
     if (method === 'POST' && ['/api/confirm', '/api/reset'].includes(path)) {
@@ -177,14 +190,41 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
     }
 
     if (method === 'POST' && path === '/api/logout') {
-      if (token) await upstream('/auth/v1/logout?scope=local', { token }).catch(() => {});
-      return send(200, {}, { 'Set-Cookie': cookie('', 0) });
+      for (const activeToken of [token, initialToken]) {
+        if (activeToken) await upstream('/auth/v1/logout?scope=local', { token: activeToken }).catch(() => {});
+      }
+      return send(200, {}, { 'Set-Cookie': [cookie('', 0), cookie('', 0, initialCookieName)] });
     }
+    if (initialToken && /^[A-Za-z0-9_.-]{32,4096}$/.test(initialToken) &&
+        ((method === 'GET' && path === '/api/session') || (method === 'POST' && path === '/api/initial-password'))) {
+      const result = await upstream('/auth/v1/user', { token: initialToken, method: 'GET' });
+      const initial = result.ok ? await result.json() : null;
+      if (initial?.id && temporaryPassword(initial) && await isAllowed(initial.email)) {
+        if (method === 'GET') return send(200, initialSession);
+        const { password, previousPassword } = await json(request);
+        if (typeof password !== 'string' || password.length < 12 || Buffer.byteLength(password) > 72 ||
+            typeof previousPassword !== 'string' || Buffer.byteLength(previousPassword) > 72 ||
+            password === previousPassword) throw fail(422, 'Usa una contraseña nueva de 12 a 72 caracteres.');
+        const check = await upstream('/auth/v1/token?grant_type=password', {
+          payload: { email: initial.email, password: previousPassword },
+        });
+        if (!check.ok) throw fail(check.status === 429 ? 429 : 422, 'Revisa la contraseña temporal e inténtalo de nuevo.');
+        const updated = await authAdmin('/' + initial.id, 'PUT', {
+          password, app_metadata: { oficio_initial_password: false },
+        });
+        if (!updated.ok) throw fail(422, 'No se pudo cambiar la contraseña. Prueba con una diferente.');
+        await upstream('/auth/v1/logout?scope=global', { token: initialToken }).catch(() => {});
+        return send(200, { message: 'Contraseña cambiada. Inicia sesión con tu contraseña nueva.' },
+          { 'Set-Cookie': [cookie('', 0), cookie('', 0, initialCookieName)] });
+      }
+    }
+    if (method === 'POST' && path === '/api/initial-password') throw fail(401, 'Inicia sesión otra vez con la contraseña temporal.');
+
     let user;
     if (token && /^[A-Za-z0-9_.-]{32,4096}$/.test(token)) {
       const result = await upstream('/auth/v1/user', { token, method: 'GET' });
       if (result.ok) user = await result.json();
-      if (!user?.email_confirmed_at || !user?.id || !(await isAllowed(user.email))) user = undefined;
+      if (!user?.email_confirmed_at || !user?.id || temporaryPassword(user) || !(await isAllowed(user.email))) user = undefined;
     }
     if (method === 'GET' && path === '/api/session') return send(200, user ? await session(user) : guest);
     if (!user) throw fail(401, 'Inicia sesión de nuevo.');
@@ -192,15 +232,54 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
     const team = path.match(/^\/api\/business\/([a-f0-9-]{36})\/team$/);
     if (team && ['GET', 'POST'].includes(method)) {
       const { action, email, role } = method === 'GET' ? { action: 'list' } : await json(request);
-      if (method === 'POST' && (!['invite', 'remove'].includes(action) || typeof email !== 'string' ||
-          email.length > 254 || (action === 'invite' && !['owner', 'editor', 'reader'].includes(role)))) throw badData();
-      const result = await rpc('team', {
-        p_actor: user.id, p_id: team[1], p_action: action, p_email: email?.trim() ?? null, p_role: role ?? null,
+      const roles = ['owner', 'editor', 'reader'];
+      const address = typeof email === 'string' ? email.trim().toLowerCase() : '';
+      if (method === 'POST' && (!['create', 'role', 'remove'].includes(action) || address.length > 254 ||
+          !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address) || (action !== 'remove' && !roles.includes(role)))) throw badData();
+
+      const teamRequest = (operation, targetEmail = null, targetRole = null) => rpc('team', {
+        p_actor: user.id, p_id: team[1], p_action: operation, p_email: targetEmail, p_role: targetRole,
       });
-      if (result.code === 403) throw fail(403, 'Solo un administrador puede gestionar el equipo.');
-      if (result.code === 409) throw fail(409, 'No se puede cambiar ese acceso o el equipo alcanzó su límite.');
-      if (result.code !== 200) throw badData();
-      return send(200, { members: result.members });
+      const checkTeam = result => {
+        if (result.code === 403) throw fail(403, 'Tu perfil o la suscripción no permiten gestionar este equipo.');
+        if (result.code === 409) throw fail(409, 'No se puede cambiar ese acceso o el equipo alcanzó su límite.');
+        if (result.code !== 200) throw badData();
+        return result.members;
+      };
+      if (action === 'list') return send(200, { members: checkTeam(await teamRequest('list')) });
+      if (action === 'remove') return send(200, { members: checkTeam(await teamRequest('remove', address)) });
+      const members = checkTeam(await teamRequest('list'));
+      const member = members.find(entry => entry.email === address);
+      if (action === 'role') {
+        if (!member?.editable || member.status !== 'active') throw fail(409, 'Este acceso no se puede editar.');
+        return send(200, { members: checkTeam(await teamRequest('invite', address, role)) });
+      }
+      if (member?.status === 'active') throw fail(409, 'Ya existe una cuenta para ese correo en este equipo.');
+      if (members.filter(entry => entry.status !== 'expired').length >= 50 && !member) throw fail(409, 'El equipo alcanzó su límite.');
+      const business = (await session(user)).businesses.find(entry => entry.id === team[1]);
+      if (!business || ['expired', 'suspended'].includes(business.subscription_state ?? business.status)) {
+        throw fail(403, 'La suscripción no permite crear usuarios.');
+      }
+      const password = 'Of!' + randomBytes(18).toString('base64url');
+      const created = await authAdmin('', 'POST', {
+        email: address, password, email_confirm: true, app_metadata: { oficio_initial_password: true },
+      });
+      if (!created.ok) {
+        if (created.status === 429) throw fail(429, 'Espera unos minutos antes de crear más cuentas.');
+        const detail = await created.json().catch(() => ({}));
+        if (detail.error_code === 'email_exists' || detail.error_code === 'user_already_exists' || created.status === 409) {
+          throw fail(409, 'Ese correo ya tiene una cuenta de Oficio.');
+        }
+        throw fail(502, 'Supabase no pudo crear la cuenta. Revisa el correo o vuelve a intentarlo.');
+      }
+      const createdUser = await created.json();
+      if (!createdUser.id) throw fail(502, 'Supabase no confirmó la creación de la cuenta.');
+      const assigned = await teamRequest('invite', address, role);
+      if (assigned.code !== 200) {
+        // Only remove the account just created when the assignment explicitly failed.
+        await authAdmin('/' + createdUser.id, 'DELETE').catch(() => {});
+      }
+      return send(201, { members: checkTeam(assigned), temporaryPassword: password });
     }
 
     if (method === 'POST' && path === '/api/business') {

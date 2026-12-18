@@ -310,43 +310,59 @@ const teamRoleOptions = role => Object.entries(teamRoles).map(([key, name]) =>
 function teamSettings() {
   return '<section class="card settings-card team-settings" aria-labelledby="team-title">' +
     '<header><h2 id="team-title">Equipo</h2><p>Gestiona quién puede entrar a ' + esc(current().name) + ' y qué puede hacer.</p></header>' +
-    '<div class="team-invite-card"><h3>Invitar a una persona</h3>' +
+    '<div class="team-invite-card"><h3>Crear usuario</h3>' +
     '<form id="team-invite" class="team-invite-form">' +
     input('Correo del miembro', 'email', '', 'type="email" required maxlength="254" autocomplete="off" placeholder="nombre@empresa.com"') +
     '<label class="field">Rol<select name="role">' + teamRoleOptions('editor') + '</select></label>' +
-    '<button type="submit" class="primary">Preparar invitación</button></form>' +
+    '<button type="submit" class="primary">Crear usuario</button></form>' +
     '<details class="team-role-help"><summary>Qué puede hacer cada rol</summary><dl>' +
     '<dt>Administrador</dt><dd>Gestiona el negocio, su equipo y la conexión a la web.</dd>' +
     '<dt>Editor</dt><dd>Edita los módulos habilitados del negocio.</dd>' +
     '<dt>Solo lectura</dt><dd>Consulta los registros del negocio.</dd></dl></details>' +
     '<p id="team-status" class="team-status" role="status"></p></div>' +
-    '<div class="team-list-heading"><h3>Miembros e invitaciones</h3><span id="team-count"></span></div>' +
+    '<div class="team-list-heading"><h3>Usuarios del negocio</h3><span id="team-count"></span></div>' +
     '<div id="team-members" aria-busy="true">Cargando equipo…</div></section>';
 }
 
 function showTeamMembers(container, members) {
   const active = members.filter(member => member.status === 'active').length;
-  const pending = members.filter(member => member.status === 'pending').length;
-  $('#team-count').textContent = active + (active === 1 ? ' miembro' : ' miembros') +
-    (pending ? ' · ' + pending + (pending === 1 ? ' pendiente' : ' pendientes') : '');
+  $('#team-count').textContent = active + (active === 1 ? ' miembro' : ' miembros');
   container.innerHTML = members.map(member => {
     const status = { active: 'Activo', pending: 'Pendiente', expired: 'Vencida' }[member.status];
-    const mail = 'mailto:' + encodeURIComponent(member.email) + '?subject=' + encodeURIComponent('Acceso al equipo en Oficio') +
-      '&body=' + encodeURIComponent('Entra a ' + location.origin + ' con este correo. Si todavía no tienes cuenta, elige Crear cuenta y confirma tu correo.');
-    const role = member.editable
+    const role = member.editable && member.status === 'active'
       ? '<label class="field">Rol<select name="role" aria-label="Rol de ' + esc(member.email) + '">' + teamRoleOptions(member.role) + '</select></label>'
       : '<span class="team-fixed-role">' + esc(teamRoles[member.role]) + '</span>';
     return '<form class="team-member"><input type="hidden" name="email" value="' + esc(member.email) + '">' +
       '<div class="team-member-info"><strong>' + esc(member.email) + '</strong><div class="team-member-status">' +
       '<span class="pill team-' + esc(member.status) + '">' + esc(status) + '</span>' +
       (member.editable ? '' : '<small>Acceso protegido</small>') + '</div></div>' + role +
-      '<div class="team-member-actions">' + (member.status === 'pending' ? '<a class="text-action" href="' + esc(mail) + '">Enviar por correo</a>' : '') +
-      (member.editable ? '<button type="submit" class="subtle" value="invite">' +
-        (member.status === 'expired' ? 'Renovar invitación' : 'Guardar rol') +
-        '</button><button type="submit" class="subtle team-remove" value="remove">Retirar acceso</button>' : '') +
+      '<div class="team-member-actions">' +
+      (member.editable && member.status === 'active' ? '<button type="submit" class="subtle" value="role">Guardar rol</button>' : '') +
+      (member.editable ? '<button type="submit" class="subtle team-remove" value="remove">Retirar acceso</button>' : '') +
       '</div></form>';
   }).join('') || '<p class="empty">Todavía no hay miembros ni invitaciones.</p>';
   container.setAttribute('aria-busy', 'false');
+}
+
+function showTemporaryPassword(email, password) {
+  editor.dataset.mode = 'credentials';
+  editor.innerHTML = '<section class="share-dialog"><div class="dialog-header"><h2>Usuario creado</h2>' +
+    '<button type="button" class="subtle" data-close aria-label="Cerrar">×</button></div>' +
+    '<p>Entrega la contraseña temporal a ' + esc(email) + ' por un canal privado. Tendrá que cambiarla al ingresar. Solo se muestra ahora.</p>' +
+    '<label class="field">Contraseña temporal<input readonly id="team-temp-password" value="' + esc(password) + '"></label>' +
+    '<button type="button" class="primary" id="team-copy-password">Copiar contraseña</button></section>';
+  editor.querySelector('#team-copy-password').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(password);
+      editor.querySelector('#team-copy-password').textContent = 'Contraseña copiada';
+    } catch {
+      editor.querySelector('#team-temp-password').select();
+    }
+  });
+  editor.addEventListener('close', () => {
+    if (editor.dataset.mode === 'credentials') editor.replaceChildren();
+  }, { once: true });
+  editor.showModal();
 }
 
 async function loadTeam(business, container) {
@@ -609,6 +625,17 @@ function render() {
     badge.classList.toggle('inactive', readOnly);
   }
   $('#subscription-notice').hidden = !readOnly;
+  if (store.mustChangePassword) {
+    $('.shell').classList.add('signed-out');
+    main.innerHTML = '<form id="initial-password" class="card settings-card"><h1>Cambia tu contraseña temporal</h1>' +
+      '<p>Elige una contraseña personal de al menos 12 caracteres para entrar al panel.</p>' +
+      input('Contraseña temporal', 'previousPassword', '', 'type="password" autocomplete="current-password" required maxlength="72"') +
+      input('Contraseña nueva', 'password', '', 'type="password" autocomplete="new-password" required minlength="12" maxlength="72"') +
+      input('Confirma la contraseña nueva', 'confirmation', '', 'type="password" autocomplete="new-password" required minlength="12" maxlength="72"') +
+      '<button type="submit" class="primary">Cambiar contraseña</button>' +
+      '<button type="button" class="subtle" id="cancel-initial-password">Volver a ingresar</button></form>';
+    return;
+  }
   if (!role && capabilities.emailAuth) {
     $('.shell').classList.add('signed-out');
     const reset = authMode === 'reset';
@@ -1199,6 +1226,10 @@ async function toggleCatalogStatus(button) {
 }
 
 main.addEventListener('click', async event => {
+  if (event.target.closest('#cancel-initial-password')) {
+    try { await store.logout(); render(); } catch (error) { reportError(error); }
+    return;
+  }
   const statusButton = event.target.closest('[data-catalog-status]');
   if (statusButton) {
     await toggleCatalogStatus(statusButton);
@@ -1262,18 +1293,29 @@ main.addEventListener('submit', event => {
     const business = current();
     const container = $('#team-members');
     const status = $('#team-status');
-    const action = event.submitter?.value === 'remove' ? 'remove' : 'invite';
+    const action = form.id === 'team-invite' ? 'create' : event.submitter?.value === 'remove' ? 'remove' : 'role';
     if (action === 'remove' && !window.confirm('¿Retirar este acceso al negocio?')) return;
     void saveForm(form, async values => {
       const data = await store.updateTeam(business.id, { action, email: values.get('email'), role: values.get('role') });
       if (!container.isConnected) return;
       if (form.id === 'team-invite') form.reset();
       showTeamMembers(container, data.members);
-      status.textContent = action === 'remove' ? 'Acceso retirado.' : 'Acceso guardado. Si la invitación está pendiente, abre «Enviar por correo». Caduca en 7 días.';
+      status.textContent = action === 'remove' ? 'Acceso retirado.' : action === 'create' ? 'Usuario creado.' : 'Rol actualizado.';
+      if (data.temporaryPassword) showTemporaryPassword(values.get('email'), data.temporaryPassword);
     });
     return;
   }
   saveForm(form, async values => {
+    if (form.id === 'initial-password') {
+      if (values.get('password') !== values.get('confirmation')) throw new Error('Las contraseñas nuevas no coinciden.');
+      let result;
+      try { result = await store.authenticate('initial-password', { password: values.get('password'), previousPassword: values.get('previousPassword') }); }
+      catch (error) { if (error.status === 401) { await store.load(); render(); } throw error; }
+      authMode = 'login';
+      render();
+      notice(result.message);
+      return;
+    }
     if (form.id === 'login') {
       const credentials = Object.fromEntries(values);
       const operation = capabilities.emailAuth ? authMode : 'login';
