@@ -316,8 +316,8 @@ function teamSettings() {
     '<header><h2 id="team-title">Equipo</h2><p>Gestiona quién puede entrar a ' + esc(current().name) + ' y qué puede hacer.</p></header>' +
     '<div class="team-invite-card"><h3>Crear usuario</h3>' +
     '<form id="team-invite" class="team-invite-form">' +
-    input('Nombre completo', 'fullName', '', 'required maxlength="100" autocomplete="off"') +
-    input('¿Cómo quieres que te llamemos? (opcional)', 'preferredName', '', 'maxlength="100" autocomplete="off"') +
+    input('Nombres', 'givenName', '', 'required maxlength="100" autocomplete="off"') +
+    input('Apellidos', 'familyName', '', 'required maxlength="100" autocomplete="off"') +
     input('Correo del miembro', 'email', '', 'type="email" required maxlength="254" autocomplete="off" placeholder="nombre@empresa.com"') +
     '<label class="field">Rol<select name="role">' + teamRoleOptions('editor') + '</select></label>' +
     '<button type="submit" class="primary">Crear usuario</button></form>' +
@@ -1327,15 +1327,18 @@ main.addEventListener('submit', event => {
     const action = form.id === 'team-invite' ? 'create' : event.submitter?.value === 'remove' ? 'remove' : 'role';
     if (action === 'remove' && !window.confirm('¿Retirar este acceso al negocio?')) return;
     void saveForm(form, async values => {
-      const fullName = action === 'create' ? values.get('fullName')?.trim() : undefined;
-      if (action === 'create' && !fullName) throw new Error('Escribe el nombre completo.');
-      const preferredName = action === 'create' ? values.get('preferredName')?.trim() : undefined;
-      const data = await store.updateTeam(business.id, { action, email: values.get('email'), role: values.get('role'), fullName, preferredName });
+      const data = { action, email: values.get('email'), role: values.get('role') };
+      if (action === 'create') {
+        data.givenName = values.get('givenName')?.trim();
+        data.familyName = values.get('familyName')?.trim();
+        if (!data.givenName || !data.familyName) throw new Error('Escribe los nombres y apellidos.');
+      }
+      const result = await store.updateTeam(business.id, data);
       if (!container.isConnected) return;
       if (form.id === 'team-invite') form.reset();
-      showTeamMembers(container, data.members);
+      showTeamMembers(container, result.members);
       status.textContent = action === 'remove' ? 'Acceso retirado.' : action === 'create' ? 'Usuario creado.' : 'Rol actualizado.';
-      if (data.temporaryPassword) showTemporaryPassword(values.get('email'), data.temporaryPassword);
+      if (result.temporaryPassword) showTemporaryPassword(values.get('email'), result.temporaryPassword);
     });
     return;
   }
