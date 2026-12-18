@@ -317,6 +317,7 @@ function teamSettings() {
     '<div class="team-invite-card"><h3>Crear usuario</h3>' +
     '<form id="team-invite" class="team-invite-form">' +
     input('Nombre completo', 'fullName', '', 'required maxlength="100" autocomplete="off"') +
+    input('¿Cómo quieres que te llamemos? (opcional)', 'preferredName', '', 'maxlength="100" autocomplete="off"') +
     input('Correo del miembro', 'email', '', 'type="email" required maxlength="254" autocomplete="off" placeholder="nombre@empresa.com"') +
     '<label class="field">Rol<select name="role">' + teamRoleOptions('editor') + '</select></label>' +
     '<button type="submit" class="primary">Crear usuario</button></form>' +
@@ -1314,7 +1315,8 @@ main.addEventListener('submit', event => {
     void saveForm(form, async values => {
       const fullName = action === 'create' ? values.get('fullName')?.trim() : undefined;
       if (action === 'create' && !fullName) throw new Error('Escribe el nombre completo.');
-      const data = await store.updateTeam(business.id, { action, email: values.get('email'), role: values.get('role'), fullName });
+      const preferredName = action === 'create' ? values.get('preferredName')?.trim() : undefined;
+      const data = await store.updateTeam(business.id, { action, email: values.get('email'), role: values.get('role'), fullName, preferredName });
       if (!container.isConnected) return;
       if (form.id === 'team-invite') form.reset();
       showTeamMembers(container, data.members);
