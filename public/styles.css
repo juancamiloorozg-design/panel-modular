@@ -654,9 +654,10 @@ nav a svg {
 .team-settings h3 { margin: 0; font-size: 15px; }
 .team-settings header p { margin: 6px 0 16px; color: var(--muted); }
 .team-invite-card { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
-.team-invite-form { display: grid; grid-template-columns: minmax(0, 2fr) minmax(125px, 1fr) auto; gap: 12px; align-items: end; margin-top: 12px; }
+.team-invite-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: end; margin-top: 12px; }
 .team-invite-form .field, .team-member .field { min-width: 0; margin: 0; }
-.team-invite-form .primary { min-height: 40px; }
+.team-invite-form .field :is(input, select) { min-height: 40px; }
+.team-invite-form .primary { grid-column: 1 / -1; justify-self: end; min-height: 40px; }
 .team-role-help { margin-top: 12px; color: var(--muted); font-size: 13px; }
 .team-role-help summary { cursor: pointer; }
 .team-role-help dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 14px; margin: 10px 0 0; }
@@ -683,6 +684,6 @@ nav a svg {
 }
 @media (max-width: 620px) {
   .team-invite-form { grid-template-columns: minmax(0, 1fr); }
-  .team-invite-form .primary { justify-self: start; }
+  .team-invite-form .primary { width: 100%; }
   .team-role-help dl { grid-template-columns: minmax(0, 1fr); }
 }
