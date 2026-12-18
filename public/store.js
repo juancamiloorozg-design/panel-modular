@@ -67,6 +67,7 @@ export function createStore(mode) {
   let activeId;
   let sessionRole = '';
   let accountEmail = '';
+  let accountName = '';
   let mustChangePassword = false;
 
   const current = () => businesses.find(business => business.id === activeId) ?? businesses[0];
@@ -88,6 +89,7 @@ export function createStore(mode) {
   function setSession(session) {
     ({ businesses, role: sessionRole } = session);
     accountEmail = typeof session.accountEmail === 'string' ? session.accountEmail : '';
+    accountName = typeof session.accountName === 'string' ? session.accountName : '';
     mustChangePassword = session.mustChangePassword === true;
     activeId = current()?.id;
   }
@@ -198,6 +200,7 @@ export function createStore(mode) {
     get businesses() { return businesses; },
     get role() { return role(); },
     get accountEmail() { return accountEmail; },
+    get accountName() { return accountName; },
     get mustChangePassword() { return mustChangePassword; },
     get subscription() { return subscription(); },
     get canCreateBusiness() { return Boolean(sessionRole) && (emailAuth || sessionRole === 'admin'); },
