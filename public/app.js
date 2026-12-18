@@ -996,7 +996,7 @@ function offerInputs(item) {
     '<option value="popup"' + (item?.placement === 'popup' ? ' selected' : '') + '>Ventana emergente</option></select></label>' +
     recordImageInput(item, 'Subir imagen', 'Vista previa del afiche') + '</fieldset>' +
     '<section class="offer-placement-preview"><h3>Vista previa</h3><p class="field-help" data-placement-label></p>' +
-    '<div class="offer-placement-card"><div class="offer-placement-art" hidden></div><div class="offer-placement-copy">' +
+    '<div class="offer-placement-card"><span class="offer-placement-close" aria-hidden="true">×</span><div class="offer-placement-art" hidden></div><div class="offer-placement-copy">' +
     '<img class="offer-placement-logo" alt="Carnecol" hidden><strong data-preview-name></strong><p data-preview-detail></p>' +
     '<p data-preview-discount></p></div></div></section>';
 }
@@ -1018,12 +1018,14 @@ function updateOfferPreview(form) {
   preview.querySelector('[data-placement-label]').textContent = popup ? 'Ventana emergente' : 'Listado de promociones';
   preview.querySelector('[data-preview-name]').textContent = fields.namedItem('name').value.trim() || 'Nombre de la promoción';
   preview.querySelector('[data-preview-detail]').textContent = fields.detail.value.trim();
-  const discount = fields.value.valueAsNumber;
+  const discountField = fields.namedItem('value');
+  discountField.required = !popup;
+  const discount = discountField.valueAsNumber;
   preview.querySelector('[data-preview-discount]').textContent = !popup && discount > 0 && discount <= 100 ? discount + ' % de descuento' : '';
   const art = preview.querySelector('.offer-placement-art');
   art.hidden = art.querySelector('img').hidden || Boolean(fields.removeOfferImage?.checked && !fields.offerImage.files.length);
   const logo = preview.querySelector('.offer-placement-logo');
-  const showLogo = popup && esSitioCarnecol(current()?.siteUrl);
+  const showLogo = popup && art.hidden && esSitioCarnecol(current()?.siteUrl);
   if (showLogo && !logo.hasAttribute('src')) logo.src = tiendaCarnecolRevision + '/img/logo-carnecol.png';
   logo.hidden = !showLogo;
 }
