@@ -83,9 +83,18 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
     } catch { throw fail(400, 'Envía un objeto JSON válido.'); }
   }
 
+  // Website integration belongs to the verified Oficio operator, not delegated business admins.
+  const integrationOperator = 'juancamiloorozg@gmail.com';
+  const mayManageWebsite = user => Boolean(user.email_confirmed_at) &&
+    user.email?.toLowerCase() === integrationOperator;
+
   const session = async user => {
     await rpc('team_claim', { p_actor: user.id }).catch(() => {});
-    const businesses = await rpc('list', { p_actor: user.id });
+    const businesses = (await rpc('list', { p_actor: user.id })).map(business => {
+      const { website, ...details } = business;
+      const canManageWebsite = business.accessRole === 'admin' && mayManageWebsite(user);
+      return canManageWebsite ? { ...details, website, canManageWebsite } : details;
+    });
     return { role: businesses[0]?.accessRole ?? 'admin', businesses };
   };
   const guest = { role: '', businesses: [] };
@@ -295,13 +304,16 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
     const target = path.match(/^\/api\/business\/([a-f0-9-]{36})\/(settings|website|catalog|offers|branches)$/);
     if (method !== 'PUT' || !target) throw fail(404, 'Ruta desconocida.');
     const [, id, section] = target;
+    if (section === 'website' && !mayManageWebsite(user)) {
+      throw fail(403, 'Tu perfil no tiene acceso a la conexión web.');
+    }
     const { businesses } = await session(user);
     const current = businesses.find(business => business.id === id);
     if (!current || !access(current.accessRole, section)) throw fail(403, 'Tu perfil no tiene acceso a este cambio.');
     const { data, version } = await json(request);
     if (version !== current.version) throw fail(409, 'Actualiza la página antes de volver a guardar.');
     if (modules.includes(section) && !current.modules[section]) throw fail(409, 'Activa el módulo antes de editarlo.');
-    const { accessRole, version: oldVersion, ...next } = current;
+    const { accessRole, canManageWebsite, version: oldVersion, ...next } = current;
     let key = null;
     if (section === 'website') {
       next.website = pick(data, Object.keys(websiteDefaults));
