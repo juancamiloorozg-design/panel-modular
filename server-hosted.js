@@ -95,7 +95,7 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
       const canManageWebsite = business.accessRole === 'admin' && mayManageWebsite(user);
       return canManageWebsite ? { ...details, website, canManageWebsite } : details;
     });
-    return { role: businesses[0]?.accessRole ?? 'admin', businesses };
+    return { role: businesses[0]?.accessRole ?? 'admin', businesses, accountEmail: user.email };
   };
   const guest = { role: '', businesses: [] };
   const initialSession = { ...guest, mustChangePassword: true };
