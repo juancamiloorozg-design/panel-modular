@@ -709,3 +709,19 @@ dialog:has(.product-editor) { width: min(720px, calc(100% - 32px)); max-height: 
 @media (max-width: 580px) {
   .product-editor-body { grid-template-columns: minmax(0, 1fr); gap: 14px; }
 }
+
+.offer-placement-preview { margin: 16px 0; }
+.offer-placement-card { margin-top: 8px; border: 1px solid var(--line); border-radius: 12px; background: #fff; overflow: hidden; }
+.offer-placement-art img { display: block; width: 100%; }
+.offer-placement-copy { display: grid; align-content: center; gap: 6px; padding: 16px; overflow-wrap: anywhere; }
+.offer-placement-copy strong { font-size: 18px; }
+.offer-placement-copy p { margin: 0; }
+.offer-placement-copy p:empty { display: none; }
+[data-preview-discount] { font-weight: 700; color: var(--action); }
+.offer-placement-logo { width: 96px; }
+[data-placement="popup"].offer-placement-preview .offer-placement-card { background: #fff9eb; border: 6px solid #2e2121; color: #682021; }
+[data-placement="popup"] .offer-placement-copy strong { color: #9c1b23; font-size: 23px; }
+[data-placement="popup"] .offer-placement-art img { background: #751d22; }
+@media (min-width: 560px) {
+  [data-placement="popup"] .offer-placement-card:has(.offer-placement-art:not([hidden])) { display: grid; grid-template-columns: minmax(0, 46fr) minmax(0, 54fr); }
+}
