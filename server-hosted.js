@@ -11,6 +11,8 @@ const pick = (value, keys) => Object.fromEntries(keys.filter(key => Object.hasOw
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const badData = () => fail(422, 'Revisa los datos antes de guardar.');
 
+const displayNameOf = value => typeof value === 'string' ? value.trim().replace(/\s+/gu, ' ').slice(0, 100) : '';
+
 export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin, pilotEmails = [], fetcher = fetch }) {
   const site = new URL(origin);
   const provider = new URL(supabaseUrl);
@@ -95,7 +97,8 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
       const canManageWebsite = business.accessRole === 'admin' && mayManageWebsite(user);
       return canManageWebsite ? { ...details, website, canManageWebsite } : details;
     });
-    return { role: businesses[0]?.accessRole ?? 'admin', businesses, accountEmail: user.email };
+    return { role: businesses[0]?.accessRole ?? 'admin', businesses, accountEmail: user.email,
+      accountName: displayNameOf(user.user_metadata?.full_name) };
   };
   const guest = { role: '', businesses: [] };
   const initialSession = { ...guest, mustChangePassword: true };
@@ -240,7 +243,7 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
 
     const team = path.match(/^\/api\/business\/([a-f0-9-]{36})\/team$/);
     if (team && ['GET', 'POST'].includes(method)) {
-      const { action, email, role } = method === 'GET' ? { action: 'list' } : await json(request);
+      const { action, email, role, fullName } = method === 'GET' ? { action: 'list' } : await json(request);
       const roles = ['owner', 'editor', 'reader'];
       const address = typeof email === 'string' ? email.trim().toLowerCase() : '';
       if (method === 'POST' && (!['create', 'role', 'remove'].includes(action) || address.length > 254 ||
@@ -269,9 +272,14 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
       if (!business || ['expired', 'suspended'].includes(business.subscription_state ?? business.status)) {
         throw fail(403, 'La suscripción no permite crear usuarios.');
       }
+      const name = displayNameOf(fullName);
+      if (fullName !== undefined && (!name || typeof fullName !== 'string' || fullName.trim().length > 100)) {
+        throw fail(422, 'Escribe un nombre de hasta 100 caracteres.');
+      }
       const password = 'Of!' + randomBytes(18).toString('base64url');
       const created = await authAdmin('', 'POST', {
         email: address, password, email_confirm: true, app_metadata: { oficio_initial_password: true },
+        ...(name ? { user_metadata: { full_name: name } } : {}),
       });
       if (!created.ok) {
         if (created.status === 429) throw fail(429, 'Espera unos minutos antes de crear más cuentas.');
