@@ -21,7 +21,8 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
   const secure = site.protocol === 'https:';
   const cookieName = secure ? '__Host-oficio' : 'oficio-local';
   const allowed = new Set(pilotEmails.map(email => email.trim().toLowerCase()).filter(Boolean));
-  const isAllowed = email => !allowed.size || allowed.has(email?.toLowerCase());
+  const isAllowed = async email => !allowed.size || allowed.has(email?.toLowerCase()) ||
+    (Boolean(email) && await rpc('team_allowed', { p_email: email }).catch(() => false));
   const recoveryCookieName = cookieName + '-recovery';
   function cookie(token, seconds, name = cookieName) {
     return name + '=' + token + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=' + seconds + (secure ? '; Secure' : '');
@@ -76,6 +77,7 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
   }
 
   const session = async user => {
+    await rpc('team_claim', { p_actor: user.id }).catch(() => {});
     const businesses = await rpc('list', { p_actor: user.id });
     return { role: businesses[0]?.accessRole ?? 'admin', businesses };
   };
@@ -128,7 +130,7 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
       const password = data.password;
       if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
           (path !== '/api/recover' && (typeof password !== 'string' || password.length < 12 || password.length > 72 || Buffer.byteLength(password) > 72))) throw badData();
-      if (!isAllowed(email)) throw fail(403, 'El piloto todavía no está abierto para este correo.');
+      if (!(await isAllowed(email))) throw fail(403, 'El piloto todavía no está abierto para este correo.');
       if (path === '/api/signup' || path === '/api/recover') {
         const registration = path === '/api/signup';
         const verifier = registration ? '' : randomBytes(32).toString('base64url');
@@ -166,7 +168,7 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
       if (!result.ok) throw fail(400, 'El enlace caducó o ya fue utilizado.');
       if (reset) {
         const auth = await result.json();
-        if (!auth.access_token || !isAllowed(auth.user?.email)) throw fail(403, 'El enlace no está disponible.');
+        if (!auth.access_token || !(await isAllowed(auth.user?.email))) throw fail(403, 'El enlace no está disponible.');
         const updated = await upstream('/auth/v1/user', { method: 'PUT', token: auth.access_token, payload: { password: data.password } });
         if (!updated.ok) throw fail(400, 'No se pudo actualizar la contraseña. Solicita un nuevo enlace.');
       }
@@ -182,10 +184,24 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
     if (token && /^[A-Za-z0-9_.-]{32,4096}$/.test(token)) {
       const result = await upstream('/auth/v1/user', { token, method: 'GET' });
       if (result.ok) user = await result.json();
-      if (!user?.email_confirmed_at || !user?.id || !isAllowed(user.email)) user = undefined;
+      if (!user?.email_confirmed_at || !user?.id || !(await isAllowed(user.email))) user = undefined;
     }
     if (method === 'GET' && path === '/api/session') return send(200, user ? await session(user) : guest);
     if (!user) throw fail(401, 'Inicia sesión de nuevo.');
+
+    const team = path.match(/^\/api\/business\/([a-f0-9-]{36})\/team$/);
+    if (team && ['GET', 'POST'].includes(method)) {
+      const { action, email, role } = method === 'GET' ? { action: 'list' } : await json(request);
+      if (method === 'POST' && (!['invite', 'remove'].includes(action) || typeof email !== 'string' ||
+          email.length > 254 || (action === 'invite' && !['owner', 'editor', 'reader'].includes(role)))) throw badData();
+      const result = await rpc('team', {
+        p_actor: user.id, p_id: team[1], p_action: action, p_email: email?.trim() ?? null, p_role: role ?? null,
+      });
+      if (result.code === 403) throw fail(403, 'Solo un administrador puede gestionar el equipo.');
+      if (result.code === 409) throw fail(409, 'No se puede cambiar ese acceso o el equipo alcanzó su límite.');
+      if (result.code !== 200) throw badData();
+      return send(200, { members: result.members });
+    }
 
     if (method === 'POST' && path === '/api/business') {
       const { name, template } = await json(request);

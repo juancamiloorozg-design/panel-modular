@@ -299,7 +299,44 @@ function settings(business) {
       '<div><small id="preview-industry" class="hero-industry"></small><strong id="preview-business-name"></strong></div></div>' +
       '<p id="preview-description" class="hero-description"></p></div>' +
       '<ul class="preview-menu" id="preview-menu" aria-label="Menú de ejemplo"></ul></div>' +
-    '</section></form>';
+    '</section></form>' + (capabilities.emailAuth ? teamSettings() : '');
+}
+
+const teamRoles = { owner: 'Administrador', editor: 'Editor', reader: 'Solo lectura' };
+const teamRoleOptions = role => Object.entries(teamRoles).map(([key, name]) =>
+  '<option value="' + key + '"' + (key === role ? ' selected' : '') + '>' + name + '</option>'
+).join('');
+
+function teamSettings() {
+  return '<section class="card settings-card" style="margin-top:16px" aria-labelledby="team-title">' +
+    '<h2 id="team-title">Equipo</h2><p>Cada persona entra con su propio correo. Las invitaciones pendientes vencen en 7 días.</p>' +
+    '<form id="team-invite" class="toolbar">' +
+    input('Correo del miembro', 'email', '', 'type="email" required maxlength="254"') +
+    '<label class="field">Rol<select name="role">' + teamRoleOptions('editor') + '</select></label>' +
+    '<button type="submit" class="primary">Preparar invitación</button></form>' +
+    '<p id="team-status" role="status"></p><div id="team-members">Cargando equipo…</div></section>';
+}
+
+function showTeamMembers(container, members) {
+  container.innerHTML = members.map(member => {
+    const status = { active: 'Activo', pending: 'Pendiente', expired: 'Vencida' }[member.status];
+    const mail = 'mailto:' + encodeURIComponent(member.email) + '?subject=' + encodeURIComponent('Acceso al equipo en Oficio') +
+      '&body=' + encodeURIComponent('Entra a ' + location.origin + ' con este correo. Si todavía no tienes cuenta, elige Crear cuenta y confirma tu correo.');
+    return '<form class="toolbar team-member">' + input('Correo', 'email', member.email, 'type="email" readonly') +
+      '<span>' + esc(status) + '</span><label class="field">Rol<select name="role"' + (member.editable ? '' : ' disabled') + '>' +
+      teamRoleOptions(member.role) + '</select></label>' + (member.editable ?
+      '<button type="submit" class="subtle" value="invite">Guardar rol</button><button type="submit" class="subtle" value="remove">Retirar acceso</button>' : '') +
+      (member.status === 'pending' ? '<a class="text-action" href="' + esc(mail) + '">Enviar por correo</a>' : '') + '</form>';
+  }).join('');
+}
+
+async function loadTeam(business, container) {
+  try {
+    const data = await store.getTeam(business.id);
+    if (container.isConnected) showTeamMembers(container, data.members);
+  } catch (error) {
+    if (container.isConnected) container.textContent = error.message;
+  }
 }
 
 const tiendaCarnecolRevision = 'https://carnecol-revision.vercel.app';
@@ -623,7 +660,11 @@ function render() {
   $('#download-business').hidden = true;
   main.innerHTML = section === 'home' ? summary(business, labels) : section === 'settings' ? settings(business) :
     section === 'website' ? websiteSettings(business) : collection(business, section, labels[section]);
-  if (section === 'settings') updateSettingsPreview($('#settings-form'), true);
+  if (section === 'settings') {
+    updateSettingsPreview($('#settings-form'), true);
+    const members = $('#team-members');
+    if (members) void loadTeam(business, members);
+  }
   if ($('#business-qr')) drawQr($('#business-qr'), business.siteUrl);
   if (readOnly) {
     for (const control of main.querySelectorAll('#settings-form :is(input, select, textarea, button), #website-form :is(input, select, textarea, button)')) {
@@ -1195,6 +1236,21 @@ main.addEventListener('click', async event => {
 main.addEventListener('submit', event => {
   event.preventDefault();
   const form = event.target;
+  if (form.matches('#team-invite, .team-member')) {
+    const business = current();
+    const container = $('#team-members');
+    const status = $('#team-status');
+    const action = event.submitter?.value === 'remove' ? 'remove' : 'invite';
+    if (action === 'remove' && !window.confirm('¿Retirar este acceso al negocio?')) return;
+    void saveForm(form, async values => {
+      const data = await store.updateTeam(business.id, { action, email: values.get('email'), role: values.get('role') });
+      if (!container.isConnected) return;
+      if (form.id === 'team-invite') form.reset();
+      showTeamMembers(container, data.members);
+      status.textContent = action === 'remove' ? 'Acceso retirado.' : 'Acceso guardado. Si está pendiente, usa Enviar por correo.';
+    });
+    return;
+  }
   saveForm(form, async values => {
     if (form.id === 'login') {
       const credentials = Object.fromEntries(values);

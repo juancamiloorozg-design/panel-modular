@@ -184,8 +184,11 @@ export function createStore(mode) {
     return { count: imported.length, persisted };
   }
 
+  const getTeam = businessId => withSession(() => request('business/' + encodeURIComponent(businessId) + '/team'));
+  const updateTeam = (businessId, data) => withSession(() => request('business/' + encodeURIComponent(businessId) + '/team', { method: 'POST', data }));
+
   return {
-    capabilities, load, authenticate, logout, selectBusiness, createBusiness, saveBusiness, importCatalog, current,
+    getTeam, updateTeam, capabilities, load, authenticate, logout, selectBusiness, createBusiness, saveBusiness, importCatalog, current,
     shareText: () => role() && current() ? businessShareText(current()) : '',
     get businesses() { return businesses; },
     get role() { return role(); },
