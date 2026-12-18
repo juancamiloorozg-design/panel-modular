@@ -439,7 +439,7 @@ function aplicarPaletaCarnecol(colores) {
 
   const estilo = document.documentElement.style;
   for (const key of coloresIdentidad) {
-    if (colores) estilo.setProperty('--oficio-marca-' + key, colores[key]);
+    if (colores?.[key]) estilo.setProperty('--oficio-marca-' + key, colores[key]);
     else estilo.removeProperty('--oficio-marca-' + key);
   }
 }
@@ -700,14 +700,17 @@ function render() {
   const allowed = ['home', ...moduleKeys.filter(key => business.modules[key]), ...(access(role, 'settings') ? ['settings'] : []), ...(canManageWebsite(business) ? ['website'] : [])];
   if (!allowed.includes(section)) section = 'home';
   document.documentElement.style.setProperty('--accent', business.color);
-  aplicarPaletaCarnecol(null);
-  if (esSitioCarnecol(business.siteUrl) && business.logo === tiendaCarnecolRevision + '/img/logo-carnecol.png') {
+  const esCarnecol = esSitioCarnecol(business.siteUrl) && business.logo === tiendaCarnecolRevision + '/img/logo-carnecol.png';
+  if (esCarnecol) {
+    if (!document.documentElement.hasAttribute('data-carnecol')) aplicarPaletaCarnecol({ principal: business.color });
     leerIdentidadCarnecol().then(({ colores }) => {
       const negocio = current();
       if (negocio?.id === business.id && negocio.siteUrl === business.siteUrl && negocio.logo === business.logo) {
         aplicarPaletaCarnecol({ ...colores, principal: negocio.color });
       }
     }).catch(() => {});
+  } else {
+    aplicarPaletaCarnecol(null);
   }
   $('#business').innerHTML = multipleBusinesses ? businesses.map(item =>
     '<option value="' + esc(item.id) + '"' + (business.id === item.id ? ' selected' : '') + '>' + esc(item.name) + '</option>').join('') : '';
@@ -1457,3 +1460,4 @@ addEventListener('hashchange', navigate);
 try { await store.load({ recoveryPending: !!emailToken || expiredRecovery }); }
 catch (error) { reportError(error); }
 navigate();
+$('.shell').style.removeProperty('visibility');
