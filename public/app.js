@@ -994,7 +994,11 @@ function offerInputs(item) {
     '</div>' +
     '<label class="field">Dónde se muestra<select name="placement"><option value="list">Listado de promociones</option>' +
     '<option value="popup"' + (item?.placement === 'popup' ? ' selected' : '') + '>Ventana emergente</option></select></label>' +
-    recordImageInput(item, 'Subir imagen', 'Vista previa del afiche') + '</fieldset>';
+    recordImageInput(item, 'Subir imagen', 'Vista previa del afiche') + '</fieldset>' +
+    '<section class="offer-placement-preview"><h3>Vista previa</h3><p class="field-help" data-placement-label></p>' +
+    '<div class="offer-placement-card"><div class="offer-placement-art" hidden></div><div class="offer-placement-copy">' +
+    '<img class="offer-placement-logo" alt="Carnecol" hidden><strong data-preview-name></strong><p data-preview-detail></p>' +
+    '<p data-preview-discount></p></div></div></section>';
 }
 
 function recordImageInput(item, label, alt, image = item?.image) {
@@ -1004,6 +1008,27 @@ function recordImageInput(item, label, alt, image = item?.image) {
     (image ? ' src="' + esc(image) + '"' : ' hidden') + '>' +
     '<label class="record-status"' + (item?.image ? '' : ' hidden') + '><input type="checkbox" name="removeOfferImage"> Quitar imagen guardada</label>';
 }
+
+function updateOfferPreview(form) {
+  const preview = form?.querySelector('.offer-placement-preview');
+  if (!preview) return;
+  const fields = form.elements;
+  const popup = fields.placement.value === 'popup';
+  preview.dataset.placement = popup ? 'popup' : 'list';
+  preview.querySelector('[data-placement-label]').textContent = popup ? 'Ventana emergente' : 'Listado de promociones';
+  preview.querySelector('[data-preview-name]').textContent = fields.namedItem('name').value.trim() || 'Nombre de la promoción';
+  preview.querySelector('[data-preview-detail]').textContent = fields.detail.value.trim();
+  const discount = fields.value.valueAsNumber;
+  preview.querySelector('[data-preview-discount]').textContent = !popup && discount > 0 && discount <= 100 ? discount + ' % de descuento' : '';
+  const art = preview.querySelector('.offer-placement-art');
+  art.hidden = art.querySelector('img').hidden || Boolean(fields.removeOfferImage?.checked && !fields.offerImage.files.length);
+  const logo = preview.querySelector('.offer-placement-logo');
+  const showLogo = popup && esSitioCarnecol(current()?.siteUrl);
+  if (showLogo && !logo.hasAttribute('src')) logo.src = tiendaCarnecolRevision + '/img/logo-carnecol.png';
+  logo.hidden = !showLogo;
+}
+
+editor.addEventListener('input', event => updateOfferPreview(event.target.form));
 
 async function encodeOfferImage(file, limit) {
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024) {
@@ -1049,6 +1074,7 @@ editor.addEventListener('change', async event => {
     if (!form.isConnected || field.files[0] !== file) return;
     preview.src = image;
     preview.hidden = false;
+    updateOfferPreview(form);
   } catch (error) {
     if (!form.isConnected || field.files[0] !== file) return;
     field.setCustomValidity(error.message);
@@ -1085,6 +1111,11 @@ function showEditor(id, key = section) {
     '<div class="dialog-actions">' + (item ? '<button type="button" class="danger" data-delete>Eliminar</button>' : '') +
     '<button type="submit" class="primary">' + (isProduct ? 'Guardar producto' : 'Guardar registro') + '</button></div></form>';
   editor.querySelectorAll('[data-offer-schedule]').forEach(syncOfferSchedule);
+  if (key === 'offers') {
+    const form = editor.querySelector('#entry-form');
+    form.querySelector('.offer-placement-art').append(form.querySelector('.offer-preview'));
+    updateOfferPreview(form);
+  }
   editor.dataset.id = id;
   editor.dataset.businessId = business.id;
   editor.dataset.section = key;
