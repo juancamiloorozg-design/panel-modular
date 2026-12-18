@@ -1080,7 +1080,7 @@ function showEditor(id, key = section) {
       '</section></div>' : '') +
     (key === 'branches' ? input('WhatsApp de la sede', 'extra', whatsappLocal(item?.extra || (esSitioCarnecol(business.siteUrl) ? telefonosCarnecol[item?.name] : '')), 'type="tel" inputmode="tel" maxlength="30" placeholder="300 123 4567"') +
       '<p class="field-help">Escribe los 10 dígitos del celular. Si dejas el campo vacío, la tienda de revisión conserva su número original.</p>' : '') +
-    '<label class="record-status"><input type="checkbox" name="active"' + (item?.active !== false ? ' checked' : '') + '> Activo</label>' +
+    (isProduct ? '' : '<label class="record-status"><input type="checkbox" name="active"' + (item?.active !== false ? ' checked' : '') + '> Activo</label>') +
     '<div id="dialog-notice" role="status"></div>' +
     '<div class="dialog-actions">' + (item ? '<button type="button" class="danger" data-delete>Eliminar</button>' : '') +
     '<button type="submit" class="primary">' + (isProduct ? 'Guardar producto' : 'Guardar registro') + '</button></div></form>';
@@ -1133,7 +1133,7 @@ async function updateCollection(form, deleting = false) {
     const item = {
       id: id || crypto.randomUUID(), name, detail: String(values.get('detail')).trim(),
       value: key === 'branches' ? String(values.get('value')).trim() : Number(values.get('value')),
-      active: values.has('active'),
+      active: key === 'catalog' ? (previous?.active ?? true) : values.has('active'),
       ...Object.fromEntries(recordFields.map(field => [field, String(values.get(field) ?? previous?.[field] ?? '').trim()])),
     };
     if (key === 'branches' && !deleting) {
