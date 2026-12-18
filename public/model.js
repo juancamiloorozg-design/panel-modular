@@ -1,5 +1,20 @@
 const make = (id, name, detail, value, active = true, extra = '') => ({ id, name, detail, value, active, extra });
 
+export function formatPersonName(value) {
+  if (typeof value !== 'string') return '';
+  const particles = new Set(['de', 'del', 'la', 'las', 'los', 'y']);
+  return value.trim().replace(/\s+/gu, ' ').split(' ').map((word, index) => {
+    const lower = word.toLocaleLowerCase('es');
+    if (index > 0 && particles.has(lower)) return lower;
+    return word.replace(/\p{L}+/gu, part => {
+      const small = part.toLocaleLowerCase('es');
+      const uniform = part === small || part === part.toLocaleUpperCase('es');
+      const letters = Array.from(uniform ? small : part);
+      return letters[0].toLocaleUpperCase('es') + letters.slice(1).join('');
+    });
+  }).join(' ');
+}
+
 export const seed = [
   {
     id: 'mercado', name: 'Mercado Raíz', industry: 'Tienda de alimentos', color: '#1c5746',
