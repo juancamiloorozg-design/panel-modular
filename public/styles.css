@@ -687,3 +687,25 @@ nav a svg {
   .team-invite-form .primary { width: 100%; }
   .team-role-help dl { grid-template-columns: minmax(0, 1fr); }
 }
+
+dialog:has(.product-editor) { width: min(720px, calc(100% - 32px)); max-height: calc(100dvh - 24px); }
+.product-editor { display: grid; gap: 16px; }
+.product-editor .dialog-header h2 { margin: 0; }
+.product-editor-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
+.product-editor-fields { display: grid; align-content: start; gap: 12px; }
+.product-editor .field, .product-editor .field-help { margin: 0; min-width: 0; }
+.product-editor-photo {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px;
+  background: var(--tint);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.product-editor-photo .offer-preview { width: 100%; height: clamp(144px, 26vh, 192px); border-radius: 8px; background: #fff; }
+.product-editor .dialog-actions { border-top: 1px solid var(--line); padding-top: 14px; }
+@media (max-width: 580px) {
+  .product-editor-body { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+}
