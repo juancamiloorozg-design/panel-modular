@@ -103,3 +103,14 @@ Cuando se publica un catálogo, el panel entrega la URL de datos y un fragmento 
 ### Integración con Vercel
 
 Usa un proyecto dedicado, con raíz del repositorio (`.`), preset Node y rama de producción `oficio-piloto`. En ese proyecto, el servidor devuelve 503 hasta recibir la configuración de Supabase, el origen HTTPS exacto y al menos un correo permitido para el piloto. Guarda la clave secreta únicamente como variable sensible de producción. En Supabase, configura el mismo dominio en Auth → URL Configuration antes de probar el registro.
+
+
+## Entrega independiente por negocio
+
+Usa esta rama como base para una copia privada por cliente o para un proyecto de Vercel del cliente con acceso al repositorio. Despliega una instancia de Oficio por negocio, con un proyecto Supabase exclusivo. El cliente administra sus cuentas de Vercel y Supabase, su facturación y sus respaldos. Cada copia tiene un despliegue y una base propios.
+
+1. Crea el proyecto de Supabase bajo la organización del cliente. Aplica todas las migraciones de `supabase/migrations` en orden. En Supabase Auth, configura la URL del panel de ese cliente y prueba confirmación de correo y recuperación.
+2. En el proyecto de Oficio del cliente en Vercel, configura `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `OFICIO_ORIGIN`, `OFICIO_PILOT_EMAILS` y `OFICIO_INTEGRATION_EMAIL`. Sirve la aplicación por HTTPS. Usa el correo empresarial del responsable de la integración en `OFICIO_INTEGRATION_EMAIL`. La gestión de la conexión requiere un correo verificado que coincida con este valor y un rol de administrador en el negocio. Si se omite el correo de integración, esa sección queda deshabilitada. Guarda las claves únicamente como variables del proyecto y evita reutilizarlas entre clientes.
+3. Arranca el panel, crea o migra el espacio del cliente y prueba sus accesos. Si es un traslado, toma un respaldo, migra solo los datos del negocio y asigna cada membresía a su cuenta en el Supabase nuevo. Si se crean cuentas nuevas, entrega el acceso por el flujo de autenticación del cliente. Comprueba catálogo, promociones y sedes, así como los permisos por rol, antes de cambiar la conexión de la tienda.
+4. Publica el catálogo desde el panel nuevo. Configura en la tienda el origen de ese panel, su enlace de publicación y el acceso por `/admin`. En Carnecol corresponden a `OFICIO_ORIGIN` y `OFICIO_PILOTO_CATALOGO_URL`. Prueba con la URL de Vercel antes de asignar el dominio oficial.
+5. Verifica recuperación, exportación de datos y un cambio de catálogo en la tienda. Conserva el respaldo y el despliegue anterior hasta completar la validación. Revoca el acceso temporal del integrador y, cuando el negocio confirme la entrega, retira la conexión antigua.
