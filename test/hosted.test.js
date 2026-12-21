@@ -17,7 +17,7 @@ test('valida Auth, sirve la interfaz actual y conserva la publicación y el cat�
   const reply = (data, status = 200) => Response.json(data, { status });
   const server = createHostedOffice({
     origin, supabaseUrl: 'https://provider.example', publicKey: 'public-for-test',
-    serviceKey: 'sb_secret_for_test', pilotEmails: ['dueño@example.com'],
+    serviceKey: 'sb_secret_for_test', pilotEmails: ['dueño@example.com'], integrationEmail: ' DUEÑO@example.com ',
     fetcher: async (url, options) => {
       const path = url.pathname;
       const body = options.body ? JSON.parse(options.body) : {};
