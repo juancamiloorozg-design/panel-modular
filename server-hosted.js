@@ -19,7 +19,7 @@ function accountNameOf(metadata) {
   return given && family ? [given.split(' ')[0], family.split(' ')[0]].join(' ') : displayNameOf(metadata?.full_name);
 }
 
-export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin, pilotEmails = [], fetcher = fetch }) {
+export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin, pilotEmails = [], integrationEmail = process.env.OFICIO_INTEGRATION_EMAIL, fetcher = fetch }) {
   const site = new URL(origin);
   const provider = new URL(supabaseUrl);
   if (provider.protocol !== 'https:' || !['https:', 'http:'].includes(site.protocol) || site.origin !== origin ||
@@ -92,8 +92,8 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
   }
 
   // Website integration belongs to the verified Oficio operator, not delegated business admins.
-  const integrationOperator = 'juancamiloorozg@gmail.com';
-  const mayManageWebsite = user => Boolean(user.email_confirmed_at) &&
+  const integrationOperator = (integrationEmail ?? '').trim().toLowerCase();
+  const mayManageWebsite = user => Boolean(integrationOperator && user.email_confirmed_at) &&
     user.email?.toLowerCase() === integrationOperator;
 
   const session = async user => {
