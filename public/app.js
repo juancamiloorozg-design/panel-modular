@@ -614,6 +614,12 @@ function renderNavigation(allowed, labels) {
       extra.map(key => link(key, desktop[key])).join('') + '</div></details>' : '');
 }
 
+function loginPasswordField(attributes) {
+  return '<label class="field" for="login-password">Contraseña' +
+    '<input id="login-password" name="password" type="password" required ' + attributes + '></label>' +
+    '<button type="button" class="subtle" data-toggle-password aria-controls="login-password">Mostrar contraseña</button>';
+}
+
 function render() {
   ({ role } = store);
   const subscription = role ? store.subscription : null;
@@ -652,8 +658,8 @@ function render() {
     const headings = { login: 'Ingresar a Oficio', signup: 'Crear cuenta', recover: 'Recuperar contraseña',
       confirm: 'Confirmar correo', reset: 'Cambiar contraseña' };
     const passwords = !confirm && !recovery ?
-      '<label class="field">Contraseña<input name="password" type="password" required minlength="12" maxlength="72" autocomplete="' +
-      (authMode === 'login' ? 'current-password' : 'new-password') + '"></label>' : '';
+      loginPasswordField('minlength="12" maxlength="72" autocomplete="' +
+        (authMode === 'login' ? 'current-password' : 'new-password') + '"') : '';
     main.innerHTML = '<form id="login" class="card settings-card"><h1>' + headings[authMode] + '</h1>' +
       (!confirm && !reset ? input('Correo', 'email', '', 'type="email" required maxlength="254" autocomplete="email"') : '') +
       passwords + '<button class="primary">' + headings[authMode] + '</button></form>' +
@@ -666,7 +672,7 @@ function render() {
     $('.shell').classList.add('signed-out');
     main.innerHTML = '<form id="login" class="card settings-card"><h1>Ingresar al panel</h1>' +
       input('Usuario', 'user', '', 'required maxlength="90" autocomplete="username"') +
-      '<label class="field">Contraseña<input name="password" type="password" required maxlength="256" autocomplete="current-password"></label>' +
+      loginPasswordField('maxlength="256" autocomplete="current-password"') +
       '<button class="primary">Iniciar sesión</button></form>';
     return;
   }
@@ -1304,6 +1310,14 @@ async function toggleRecordStatus(button) {
 }
 
 main.addEventListener('click', async event => {
+  const passwordButton = event.target.closest('[data-toggle-password]');
+  if (passwordButton) {
+    const password = passwordButton.form.elements.namedItem('password');
+    const show = password.type === 'password';
+    password.type = show ? 'text' : 'password';
+    passwordButton.textContent = show ? 'Ocultar contraseña' : 'Mostrar contraseña';
+    return;
+  }
   if (event.target.closest('#cancel-initial-password')) {
     try { await store.logout(); render(); } catch (error) { reportError(error); }
     return;
