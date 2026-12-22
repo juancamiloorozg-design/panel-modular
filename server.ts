@@ -10,6 +10,7 @@ const origin = process.env.OFICIO_ORIGIN;
 const supabaseUrl = process.env.SUPABASE_URL;
 const publicKey = process.env.SUPABASE_PUBLISHABLE_KEY;
 const serviceKey = process.env.SUPABASE_SECRET_KEY;
+const adminOrigins = (process.env.OFICIO_ADMIN_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean);
 const pilotEmails = (process.env.OFICIO_PILOT_EMAILS ?? '').split(',').map(value => value.trim()).filter(Boolean);
 
 function firebaseServer() {
@@ -27,7 +28,7 @@ function firebaseServer() {
   const repository = createNeonRepository((statement, parameters) => sql.query(statement, parameters));
   const auth = createFirebaseAuth({ admin: getAuth(firebaseApp), apiKey, repository });
   return createHostedOffice({
-    origin, pilotEmails, hostedBackend: { ...auth, rpc: repository.rpc },
+    origin, pilotEmails, adminOrigins, hostedBackend: { ...auth, rpc: repository.rpc },
   });
 }
 
