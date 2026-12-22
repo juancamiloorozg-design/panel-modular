@@ -624,8 +624,15 @@ function loginPasswordField(attributes) {
     '<path class="password-eye-slash" d="m4 4 16 16" stroke-linecap="round"/></svg></button></span></div>';
 }
 
+const carnecolAccess = location.hostname === 'carnecol-oficio.vercel.app';
+const carnecolAccessLogo = carnecolAccess
+  ? '<img class="carnecol-access-logo" src="' + tiendaCarnecolRevision +
+    '/img/logo-carnecol.png" alt="Carnecol" width="180" height="74" referrerpolicy="no-referrer">'
+  : '';
+
 function render() {
   ({ role } = store);
+  $('.shell').classList.toggle('carnecol-access', carnecolAccess && (!role || store.mustChangePassword));
   const subscription = role ? store.subscription : null;
   const readOnly = subscriptionReadOnly();
   const badge = $('#subscription-badge');
@@ -645,7 +652,8 @@ function render() {
   $('#subscription-notice').hidden = !readOnly;
   if (store.mustChangePassword) {
     $('.shell').classList.add('signed-out');
-    main.innerHTML = '<form id="initial-password" class="card settings-card"><h1>Cambia tu contraseña temporal</h1>' +
+    main.innerHTML = '<form id="initial-password" class="card settings-card">' + carnecolAccessLogo +
+      '<h1>Cambia tu contraseña temporal</h1>' +
       '<p>Elige una contraseña personal de al menos 12 caracteres para entrar al panel.</p>' +
       input('Contraseña temporal', 'previousPassword', '', 'type="password" autocomplete="current-password" required maxlength="72"') +
       input('Contraseña nueva', 'password', '', 'type="password" autocomplete="new-password" required minlength="12" maxlength="72"') +
@@ -659,12 +667,12 @@ function render() {
     const reset = authMode === 'reset';
     const confirm = authMode === 'confirm';
     const recovery = authMode === 'recover';
-    const headings = { login: 'Ingresar a Oficio', signup: 'Crear cuenta', recover: 'Recuperar contraseña',
+    const headings = { login: carnecolAccess ? 'Ingresar a Carnecol' : 'Ingresar a Oficio', signup: 'Crear cuenta', recover: 'Recuperar contraseña',
       confirm: 'Confirmar correo', reset: 'Cambiar contraseña' };
     const passwords = !confirm && !recovery ?
       loginPasswordField('minlength="12" maxlength="72" autocomplete="' +
         (authMode === 'login' ? 'current-password' : 'new-password') + '"') : '';
-    main.innerHTML = '<form id="login" class="card settings-card"><h1>' + headings[authMode] + '</h1>' +
+    main.innerHTML = '<form id="login" class="card settings-card">' + carnecolAccessLogo + '<h1>' + headings[authMode] + '</h1>' +
       (!confirm && !reset ? input('Correo', 'email', '', 'type="email" required maxlength="254" autocomplete="email"') : '') +
       passwords + '<button class="primary">' + headings[authMode] + '</button></form>' +
       '<div class="auth-actions"><button class="subtle" data-auth="login">Ingresar</button>' +
