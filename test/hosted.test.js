@@ -16,7 +16,7 @@ test('valida Auth, sirve la interfaz actual y conserva la publicación y el cat�
   const auth = { id: owner, email: 'dueño@example.com', email_confirmed_at: '2026-11-27' };
   const reply = (data, status = 200) => Response.json(data, { status });
   const server = createHostedOffice({
-    origin, supabaseUrl: 'https://provider.example', publicKey: 'public-for-test',
+    origin, adminOrigins: ['https://carnecolsas.com'], supabaseUrl: 'https://provider.example', publicKey: 'public-for-test',
     serviceKey: 'sb_secret_for_test', pilotEmails: ['dueño@example.com'], integrationEmail: ' DUEÑO@example.com ',
     fetcher: async (url, options) => {
       const path = url.pathname;
@@ -81,6 +81,15 @@ test('valida Auth, sirve la interfaz actual y conserva la publicación y el cat�
     assert.equal((await request(path)).status, 200, path);
   }
 
+  const mounted = await request('/admin');
+  assert.equal(mounted.status, 200);
+  assert.equal(mounted.headers.get('x-robots-tag'), 'noindex, nofollow');
+  assert.match(await mounted.text(), /src="\/admin\/app\.js/);
+  assert.equal((await request('/admin/styles.css')).status, 200);
+  const mountedSession = await request('/admin/api/session', { source: 'https://carnecolsas.com' });
+  assert.deepEqual(await mountedSession.json(), { role: '', businesses: [] });
+  assert.equal(mountedSession.headers.get('cache-control'), 'no-store');
+
   const signup = { email: auth.email, password: 'un-password-valido' };
   assert.equal((await request('/api/login', { method: 'POST', data: signup, source: 'https://other.example' })).status, 403);
   assert.equal((await request('/api/business', { method: 'POST', data: { name: 'Taller', template: 'taller' } })).status, 401);
@@ -95,6 +104,12 @@ test('valida Auth, sirve la interfaz actual y conserva la publicación y el cat�
   });
   assert.equal(reset.status, 200);
   assert.match(reset.headers.get('set-cookie'), /__Host-oficio-recovery=;.*Max-Age=0/);
+  assert.equal((await request('/admin/api/login', { method: 'POST', data: signup })).status, 403);
+  const mountedLogin = await request('/admin/api/login', {
+    method: 'POST', data: signup, source: 'https://carnecolsas.com',
+  });
+  assert.equal(mountedLogin.status, 200);
+  assert.match(mountedLogin.headers.get('set-cookie'), /__Host-oficio=.*HttpOnly; SameSite=Strict; Path=\/; Max-Age=3600; Secure/);
   const login = await request('/api/login', { method: 'POST', data: signup });
   assert.equal(login.status, 200);
   assert.deepEqual(await login.json(), { role: 'admin', businesses: [], accountEmail: auth.email, accountName: '' });
