@@ -741,3 +741,16 @@ dialog:has(.product-editor) { width: min(720px, calc(100% - 32px)); max-height: 
   width: 28px; height: 28px; border-radius: 50%; background: #fff; color: #23191a;
 }
 [data-placement="popup"] .offer-placement-card:has(.offer-placement-art:not([hidden])) .offer-placement-copy { display: none; }
+
+.carnecol-access {
+  --accent: #e30613;
+  --action: #ae0714;
+  --oficio-marca-principal: #e30613;
+  background: #f8f5f4;
+}
+.carnecol-access-logo {
+  display: block;
+  width: min(155px, 65%);
+  height: auto;
+  margin-inline: auto;
+}
