@@ -19,7 +19,7 @@ function accountNameOf(metadata) {
   return given && family ? [given.split(' ')[0], family.split(' ')[0]].join(' ') : displayNameOf(metadata?.full_name);
 }
 
-export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin, pilotEmails = [], integrationEmail = process.env.OFICIO_INTEGRATION_EMAIL, fetcher = fetch, hostedBackend }) {
+export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin, pilotEmails = [], integrationEmail = process.env.OFICIO_INTEGRATION_EMAIL, fetcher = fetch, hostedBackend, adminOrigins = [] }) {
   const site = new URL(origin);
   const provider = hostedBackend ? null : new URL(supabaseUrl);
   if (!['https:', 'http:'].includes(site.protocol) || site.origin !== origin ||
@@ -27,6 +27,7 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
       (!hostedBackend && (provider.protocol !== 'https:' || !publicKey || !serviceKey || publicKey === serviceKey))) {
     throw new Error('Revisa la configuración del servidor y OFICIO_ORIGIN.');
   }
+  const mountedOrigins = new Set(adminOrigins);
   const secure = site.protocol === 'https:';
   const cookieName = secure ? '__Host-oficio' : 'oficio-local';
   const allowed = new Set(pilotEmails.map(email => email.trim().toLowerCase()).filter(Boolean));
@@ -115,12 +116,16 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
   const temporaryPassword = user => user?.app_metadata?.oficio_initial_password === true;
 
   async function handle(request, response) {
-    const path = new URL(request.url, site).pathname;
+    const requestedPath = new URL(request.url, site).pathname;
+    const mounted = mountedOrigins.size > 0 && (requestedPath === '/admin' || requestedPath.startsWith('/admin/'));
+    const path = mounted ? requestedPath.slice('/admin'.length) || '/' : requestedPath;
+    const approvedOrigin = mounted ? mountedOrigins.has(request.headers.origin) : request.headers.origin === origin;
     const { method } = request;
     const send = (status, data, headers = {}) => {
       response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
       response.end(JSON.stringify(data));
     };
+    response.setHeader('X-Robots-Tag', 'noindex, nofollow');
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Referrer-Policy', 'no-referrer');
     response.setHeader('X-Frame-Options', 'DENY');
@@ -137,7 +142,10 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
         if (error.code !== 'ENOENT' || !bundledSource) throw error;
         content = readFileSync(bundledSource, 'utf8');
       }
-      if (path === '/') content = content.replace('<head>', '<head><meta name="panel-server" content="hosted">');
+      if (path === '/') {
+        content = content.replace('<head>', '<head><meta name="panel-server" content="hosted">');
+        if (mounted) content = content.replace(/((?:href|src|srcset)=")\.\//g, '$1/admin/');
+      }
       response.writeHead(200, { 'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'no-cache' });
       return response.end(content);
     }
@@ -148,7 +156,7 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
       return send(200, publicWebsite(business, business.website), { 'Access-Control-Allow-Origin': '*' });
     }
     if (!path.startsWith('/api/')) throw fail(404, 'Ruta desconocida.');
-    if (method !== 'GET' && (request.headers.origin !== origin ||
+    if (method !== 'GET' && (!approvedOrigin ||
       !/^application\/json(?:;|$)/i.test(request.headers['content-type'] ?? ''))) {
       throw fail(403, 'La solicitud debe venir desde Oficio.');
     }
