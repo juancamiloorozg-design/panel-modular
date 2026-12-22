@@ -615,9 +615,13 @@ function renderNavigation(allowed, labels) {
 }
 
 function loginPasswordField(attributes) {
-  return '<label class="field" for="login-password">Contraseña' +
-    '<input id="login-password" name="password" type="password" required ' + attributes + '></label>' +
-    '<button type="button" class="subtle" data-toggle-password aria-controls="login-password">Mostrar contraseña</button>';
+  return '<div class="field"><label for="login-password">Contraseña</label>' +
+    '<span class="login-password-control"><input id="login-password" name="password" type="password" required ' + attributes + '>' +
+    '<button type="button" class="subtle login-password-toggle" data-toggle-password aria-controls="login-password" ' +
+    'aria-label="Visibilidad de la contraseña" aria-pressed="false" title="Mostrar contraseña">' +
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">' +
+    '<path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/>' +
+    '<path class="password-eye-slash" d="m4 4 16 16" stroke-linecap="round"/></svg></button></span></div>';
 }
 
 function render() {
@@ -1315,7 +1319,8 @@ main.addEventListener('click', async event => {
     const password = passwordButton.form.elements.namedItem('password');
     const show = password.type === 'password';
     password.type = show ? 'text' : 'password';
-    passwordButton.textContent = show ? 'Ocultar contraseña' : 'Mostrar contraseña';
+    passwordButton.setAttribute('aria-pressed', String(show));
+    passwordButton.title = show ? 'Ocultar contraseña' : 'Mostrar contraseña';
     return;
   }
   if (event.target.closest('#cancel-initial-password')) {
