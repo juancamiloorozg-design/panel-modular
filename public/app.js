@@ -525,8 +525,10 @@ function websitePreview(site) {
 function websiteSettings(business) {
   const settings = { ...websiteDefaults, ...business.website };
   const labels = moduleLabels(business);
-  const publication = settings.key ? location.origin + '/api/public/website/' + encodeURIComponent(settings.key) : '';
-  const embed = publication && capabilities.embed ? '<script src="' + location.origin + '/embed.js" data-catalogo="' + settings.key + '"></script>' : '';
+  const publicationOrigin = ['/admin', '/admin/'].includes(location.pathname) && carnecolAccess
+    ? 'https://carnecol-oficio.vercel.app' : location.origin;
+  const publication = settings.key ? publicationOrigin + '/api/public/website/' + encodeURIComponent(settings.key) : '';
+  const embed = publication && capabilities.embed ? '<script src="' + publicationOrigin + '/embed.js" data-catalogo="' + settings.key + '"></script>' : '';
   const toggles = [
     ['catalog', labels.catalog], ['offers', labels.offers], ['branches', labels.branches],
     ['customFields', 'Campos personalizados del catálogo'],
@@ -624,7 +626,9 @@ function loginPasswordField(attributes) {
     '<path class="password-eye-slash" d="m4 4 16 16" stroke-linecap="round"/></svg></button></span></div>';
 }
 
-const carnecolAccess = location.hostname === 'carnecol-oficio.vercel.app';
+const carnecolAccess = location.hostname === 'carnecol-oficio.vercel.app' ||
+  (['/admin', '/admin/'].includes(location.pathname) &&
+    ['carnecolsas.com', 'www.carnecolsas.com', 'carnecol-tienda-five.vercel.app'].includes(location.hostname));
 const carnecolAccessLogo = carnecolAccess
   ? '<img class="carnecol-access-logo" src="' + tiendaCarnecolRevision +
     '/img/logo-carnecol.png" alt="Carnecol" width="180" height="74" referrerpolicy="no-referrer">'
