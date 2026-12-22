@@ -19,12 +19,13 @@ function accountNameOf(metadata) {
   return given && family ? [given.split(' ')[0], family.split(' ')[0]].join(' ') : displayNameOf(metadata?.full_name);
 }
 
-export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin, pilotEmails = [], integrationEmail = process.env.OFICIO_INTEGRATION_EMAIL, fetcher = fetch }) {
+export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin, pilotEmails = [], integrationEmail = process.env.OFICIO_INTEGRATION_EMAIL, fetcher = fetch, hostedBackend }) {
   const site = new URL(origin);
-  const provider = new URL(supabaseUrl);
-  if (provider.protocol !== 'https:' || !['https:', 'http:'].includes(site.protocol) || site.origin !== origin ||
-      (site.protocol === 'http:' && !['localhost', '127.0.0.1'].includes(site.hostname)) || !publicKey || !serviceKey || publicKey === serviceKey) {
-    throw new Error('Revisa la URL de Supabase, las llaves y ORIGIN.');
+  const provider = hostedBackend ? null : new URL(supabaseUrl);
+  if (!['https:', 'http:'].includes(site.protocol) || site.origin !== origin ||
+      (site.protocol === 'http:' && !['localhost', '127.0.0.1'].includes(site.hostname)) ||
+      (!hostedBackend && (provider.protocol !== 'https:' || !publicKey || !serviceKey || publicKey === serviceKey))) {
+    throw new Error('Revisa la configuración del servidor y OFICIO_ORIGIN.');
   }
   const secure = site.protocol === 'https:';
   const cookieName = secure ? '__Host-oficio' : 'oficio-local';
@@ -55,6 +56,7 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
   }));
 
   async function upstream(path, { key = publicKey, token, payload, method = 'POST' } = {}) {
+    if (hostedBackend) return hostedBackend.upstream(path, { token, payload, method });
     return fetcher(new URL(path, provider), {
       method, signal: AbortSignal.timeout(10000), headers: {
         apikey: key, 'Content-Type': 'application/json',
@@ -64,12 +66,14 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
   }
 
   function authAdmin(path, method, payload) {
+    if (hostedBackend) return hostedBackend.authAdmin(path, method, payload);
     return upstream('/auth/v1/admin/users' + path, {
       key: serviceKey, token: serviceKey.startsWith('sb_secret_') ? undefined : serviceKey, method, payload,
     });
   }
 
   async function rpc(name, payload) {
+    if (hostedBackend) return hostedBackend.rpc(name, payload);
     const response = await upstream('/rest/v1/rpc/oficio_' + name, { key: serviceKey,
       token: serviceKey.startsWith('sb_secret_') ? undefined : serviceKey, payload });
     if (!response.ok) throw fail(502, 'No se pudo consultar la base de datos.');
@@ -171,8 +175,9 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
         if (res.status >= 500) throw fail(502, 'El servicio de correo no está disponible.');
         if (registration && res.ok && (await res.json()).access_token) throw fail(503, 'El registro debe exigir confirmación de correo.');
         return send(200, { message: registration ? 'Si el registro está disponible, recibirás un correo de confirmación.' :
-          'Si la cuenta existe, recibirás un correo de recuperación. Ábrelo en este mismo navegador.' },
-          registration ? {} : { 'Set-Cookie': cookie(verifier, 1800, recoveryCookieName) });
+          hostedBackend ? 'Si la cuenta existe, recibirás un correo para cambiar tu contraseña.' :
+            'Si la cuenta existe, recibirás un correo de recuperación. Ábrelo en este mismo navegador.' },
+          registration || hostedBackend ? {} : { 'Set-Cookie': cookie(verifier, 1800, recoveryCookieName) });
       }
       const result = await upstream('/auth/v1/token?grant_type=password', { payload: { email, password } });
       if (!result.ok) throw fail(result.status === 429 ? 429 : 401, 'No pudimos iniciar sesión. Revisa el correo, la contraseña y la confirmación.');
@@ -227,7 +232,7 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
           payload: { email: initial.email, password: previousPassword },
         });
         if (!check.ok) throw fail(check.status === 429 ? 429 : 422, 'Revisa la contraseña temporal e inténtalo de nuevo.');
-        const updated = await authAdmin('/' + initial.id, 'PUT', {
+        const updated = await authAdmin('/' + (initial.firebaseUid ?? initial.id), 'PUT', {
           password, app_metadata: { oficio_initial_password: false },
         });
         if (!updated.ok) throw fail(422, 'No se pudo cambiar la contraseña. Prueba con una diferente.');
@@ -302,10 +307,10 @@ export function createHostedOffice({ supabaseUrl, publicKey, serviceKey, origin,
         if (detail.error_code === 'email_exists' || detail.error_code === 'user_already_exists' || created.status === 409) {
           throw fail(409, 'Ese correo ya tiene una cuenta de Oficio.');
         }
-        throw fail(502, 'Supabase no pudo crear la cuenta. Revisa el correo o vuelve a intentarlo.');
+        throw fail(502, 'No se pudo crear la cuenta. Revisa el correo o vuelve a intentarlo.');
       }
       const createdUser = await created.json();
-      if (!createdUser.id) throw fail(502, 'Supabase no confirmó la creación de la cuenta.');
+      if (!createdUser.id) throw fail(502, 'El servicio de acceso no confirmó la creación de la cuenta.');
       const assigned = await teamRequest('invite', address, role);
       if (assigned.code !== 200) {
         // Only remove the account just created when the assignment explicitly failed.
