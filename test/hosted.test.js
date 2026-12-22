@@ -97,8 +97,8 @@ test('valida Auth, sirve la interfaz actual y conserva la publicaci√≥n y el cat√
   assert.match(reset.headers.get('set-cookie'), /__Host-oficio-recovery=;.*Max-Age=0/);
   const login = await request('/api/login', { method: 'POST', data: signup });
   assert.equal(login.status, 200);
-  assert.deepEqual(await login.json(), { role: 'admin', businesses: [] });
-  assert.match(login.headers.get('set-cookie'), /^__Host-oficio=.*HttpOnly; SameSite=Strict; Path=\/; Max-Age=3600; Secure$/);
+  assert.deepEqual(await login.json(), { role: 'admin', businesses: [], accountEmail: auth.email, accountName: '' });
+  assert.match(login.headers.get('set-cookie').split(',')[0], /^__Host-oficio=.*HttpOnly; SameSite=Strict; Path=\/; Max-Age=3600; Secure$/);
   const cookie = login.headers.get('set-cookie').split(';')[0];
   const created = await request('/api/business', { method: 'POST', data: { name: 'Taller', template: 'taller' }, cookie });
   assert.equal(created.status, 201);
