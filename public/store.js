@@ -21,7 +21,7 @@ class StoreError extends Error {
 async function request(path, { method = 'GET', data } = {}) {
   let response;
   try {
-    response = await fetch('./api/' + path, {
+    response = await fetch((globalThis.location?.pathname === '/admin' || globalThis.location?.pathname === '/admin/' ? '/admin/api/' : './api/') + path, {
       method,
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
