@@ -3,10 +3,16 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "start": "node server-local.js",
     "start:hosted": "node server-hosted.js",
     "test": "node --test"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.0.2",
+    "firebase-admin": "^13.6.0"
   }
 }
